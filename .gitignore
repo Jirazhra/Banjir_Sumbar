@@ -1,0 +1,83 @@
+﻿# Local configuration and secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.sample
+!**/.env.template
+/backend/config/config.local.php
+**/config.local.php
+*.local
+*.local.*
+secrets/
+**/secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.mobileprovision
+
+# Local IDE and OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.iml
+
+# Logs, caches, temp files, and backups
+*.log
+logs/
+**/logs/
+.cache/
+**/.cache/
+tmp/
+temp/
+.tmp_*/
+*.tmp
+*.bak
+*.backup
+*.old
+*.orig
+*.zip
+*.sql.gz
+*.dump
+*.dmp
+*.sqlite
+*.sqlite3
+*.db
+
+# User generated content and uploaded files
+/backend/storage/
+**/uploads/
+**/user_uploads/
+**/storage/uploads/
+
+# Flutter / Dart
+**/.dart_tool/
+**/.packages
+**/build/
+**/coverage/
+**/.flutter-plugins
+**/flutter_export_environment.sh
+
+# Android / Gradle outputs and signing credentials
+**/.gradle/
+**/local.properties
+**/key.properties
+**/android/key.properties
+**/android/app/*.jks
+**/android/app/*.keystore
+**/android/app/*.p12
+**/android/app/*.pfx
+
+# PHP / Composer local artifacts
+**/vendor/
+/backend/config/config.local.php
+.tmp_*

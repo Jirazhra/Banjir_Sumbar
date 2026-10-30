@@ -1,0 +1,104 @@
+CATATAN PROYEK
+SISTEM PERINGATAN DINI BANJIR SUMATRA BARAT
+
+1. Gambaran Proyek
+Proyek ini merupakan implementasi redesign aplikasi peringatan
+dini banjir dengan cakupan wilayah Sumatra Barat. Pengembangan
+mengikuti kebutuhan dalam BRD terbaru dan referensi visual Figma.
+
+2. Acuan Pengembangan
+- BRD terbaru dalam folder docs menjadi acuan kebutuhan,
+  fitur, aturan, dan ruang lingkup aplikasi.
+- Screenshot dalam folder design menjadi acuan tampilan.
+- Folder assets_reference berisi logo, ilustrasi, ikon khusus,
+  dan gambar pendukung.
+- Jika BRD dan desain berbeda dalam hal kebutuhan atau wilayah,
+  ikuti BRD terbaru dan catat perbedaannya.
+
+3. Penyesuaian Desain
+BRD sudah diperbarui menjadi wilayah Sumatra Barat, sedangkan
+sebagian desain Figma masih menggunakan konteks DKI Jakarta.
+
+Pertahankan gaya visual Figma, termasuk warna, susunan komponen,
+bentuk kartu, dan tombol. Sesuaikan teks, nama wilayah, peta,
+serta informasi lokasi dengan konteks Sumatra Barat.
+
+Jangan mengganti nama lokasi secara sembarangan atau menganggap
+lokasi contoh sebagai lokasi pemantauan maupun evakuasi resmi.
+
+4. Teknologi
+- Frontend: Flutter dengan bahasa Dart.
+- Target platform: Android dan web responsif.
+- Backend: PHP native, tanpa Laravel.
+- Database: MySQL.
+- Lingkungan pengembangan lokal: Laragon, tanpa XAMPP.
+- Editor: Visual Studio Code.
+- Bantuan pengembangan: Codex.
+
+Frontend berkomunikasi dengan backend melalui API.
+Koneksi dan kredensial database hanya ditangani oleh backend.
+
+5. Pengguna dan Administrator
+- Pengguna umum dapat mengakses aplikasi tanpa login.
+- Administrator mengakses halaman khusus dan wajib login.
+- Akun administrator disiapkan oleh pengelola sistem.
+- Backend wajib memeriksa autentikasi dan hak akses pada setiap
+  fungsi pengelolaan.
+- Menyembunyikan tombol admin saja tidak cukup untuk membatasi akses.
+- Data pribadi pelapor, donatur, dan relawan tidak ditampilkan
+  melalui API publik.
+
+6. Implementasi Tampilan
+- Buat teks, tombol, kartu, formulir, dan navigasi sebagai
+  widget Flutter yang dapat berfungsi.
+- Gunakan gambar terpisah untuk logo, ilustrasi, foto,
+  dan ikon khusus.
+- Screenshot halaman hanya menjadi referensi desain.
+- Gunakan font bawaan untuk tahap awal.
+- Pisahkan komponen yang digunakan berulang.
+- Sesuaikan layout untuk layar HP dan desktop.
+- Setiap tombol harus memiliki aksi atau keterangan yang jelas
+  jika fungsinya belum tersedia.
+
+7. Fitur
+Implementasikan fitur sesuai rincian dan batasan BRD terbaru,
+termasuk halaman pengenalan, beranda, informasi cuaca dan curah
+hujan, status banjir, titik evakuasi, laporan masyarakat, donasi,
+pendaftaran relawan, kontak penting, pengaturan, dan pengelolaan
+oleh administrator, sepanjang tercantum dalam BRD.
+
+8. Data dan Integrasi
+- Gunakan data simulasi pada tahap awal dan beri label Simulasi
+  secara jelas pada informasi yang ditampilkan.
+- Bedakan informasi resmi, laporan masyarakat, dan data simulasi.
+- Jangan menganggap API eksternal atau kerja sama instansi
+  sudah tersedia.
+- Integrasi data dilakukan setelah sumber, cakupan wilayah,
+  dokumentasi, dan aksesnya dipastikan.
+- Tampilkan sumber dan waktu pembaruan untuk data pemantauan.
+- Jangan menentukan status bahaya banjir tanpa dasar yang jelas.
+- Pembayaran donasi sungguhan memerlukan integrasi dan verifikasi
+  backend; prototipe pembayaran tidak dianggap transaksi berhasil.
+
+9. Urutan Pengerjaan
+- Periksa BRD, screenshot, aset, dan kode yang sudah tersedia.
+- Petakan halaman, fitur, struktur database, dan kebutuhan API.
+- Bangun fondasi tema serta komponen Flutter.
+- Implementasikan halaman secara bertahap menggunakan data simulasi.
+- Bangun API PHP dan database MySQL.
+- Hubungkan satu fitur lengkap dari Flutter ke backend dan database.
+- Lanjutkan fitur lainnya serta pengelolaan administrator.
+- Integrasikan layanan eksternal yang telah dipastikan tersedia.
+- Uji Android dan web sebelum membuat hasil rilis.
+
+10. Pemeriksaan dan Dokumentasi
+- Validasi input di frontend dan backend.
+- Gunakan prepared statements untuk query yang menerima input.
+- Simpan password administrator dalam bentuk hash.
+- Periksa jenis dan ukuran berkas yang diunggah.
+- Tangani kondisi loading, data kosong, dan koneksi gagal.
+- Dokumentasikan endpoint API, konfigurasi, dan cara menjalankan.
+- Setelah setiap tahap, jelaskan berkas yang diubah, hasil
+  pemeriksaan yang benar-benar dijalankan, serta pekerjaan tersisa.
+- Jangan menyatakan fitur sudah selesai jika masih menggunakan
+  simulasi atau belum diuji.
