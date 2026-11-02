@@ -67,7 +67,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
 
   void _openStatus() => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => StatusSiagaScreen(apiClient: widget.stationApiClient),
+      builder: (_) => const StatusSiagaScreen(),
     ),
   );
 

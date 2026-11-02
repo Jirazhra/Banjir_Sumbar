@@ -81,6 +81,14 @@ flutter:
     - assets/images/emojione-v1_cloud.png
     - assets/images/emojione_sun-behind-small-cloud.png
     - assets/images/emojione-v1_sun-behind-cloud.png
+    - assets/images/donasi_banjir.jpg
+    - assets/images/donasi_kebutuhan_pokok.jpg
+    - assets/images/donasi_pemulihan_warga.jpg
+    - assets/images/volunteer_pascabanjir.jpg
+    - assets/images/volunteer_pemulihan_pascabanjir.jpg
+    - assets/images/volunteer_bantuan.jpg
+    - assets/images/kegiatan_perawatan_alat.jpg
+    - assets/images/kegiatan_operasional_posko.jpg
 
   # To add assets to your application, add an assets section, like this:
   # assets:

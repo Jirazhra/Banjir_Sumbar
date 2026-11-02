@@ -32,19 +32,19 @@ class OnboardingScreen extends StatefulWidget {
 class _OnboardingScreenState extends State<OnboardingScreen> {
   static const _slides = [
     _Slide(
-      'assets/images/ilustrasi_onboarding_3.png',
-      'Hai, Selamat Datang!',
-      'Sistem Peringatan Dini Banjir Sumatra Barat membantu Anda mengenali informasi kebencanaan dan bersiap lebih awal.',
-    ),
-    _Slide(
       'assets/images/ilustrasi_onboarding_1.png',
-      'Informasi Banjir Terkini',
-      'Kenali status siaga dan informasi banjir di wilayah Sumatra Barat. Data pemantauan tersedia setelah sumber resmi terintegrasi.',
+      'Informasi Terupdate Banjir',
+      'Dapatkan informasi mengenai kondisi banjir dan peringatan dini secara cepat.',
     ),
     _Slide(
       'assets/images/ilustrasi_onboarding_2.png',
       'Pantau Curah Hujan',
-      'Informasi cuaca dan curah hujan membantu Anda tetap waspada terhadap potensi banjir.',
+      'Pantau kondisi dan perubahan cuaca untuk membantu kamu tetap waspada terhadap potensi banjir.',
+    ),
+    _Slide(
+      'assets/images/ilustrasi_onboarding_3.png',
+      'Hai, Selamat Datang!',
+      'Selamat datang di Sistem Peringatan Dini Banjir Sumatra Barat.',
     ),
   ];
   final _controller = PageController();
@@ -83,159 +83,145 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: AppTheme.surface,
-    body: SafeArea(
-      child: PageView.builder(
-        controller: _controller,
-        itemCount: _slides.length,
-        onPageChanged: (value) => setState(() => _page = value),
-        itemBuilder: (context, index) => LayoutBuilder(
-          builder: (context, box) =>
-              box.maxWidth >= 760 ? _wide(index, box) : _mobile(index),
-        ),
+    backgroundColor: Colors.white,
+    body: PageView.builder(
+      controller: _controller,
+      itemCount: _slides.length,
+      onPageChanged: (value) => setState(() => _page = value),
+      itemBuilder: (context, index) => LayoutBuilder(
+        builder: (context, constraints) {
+          // The mobile composition is centered on wider browser windows.
+          final maxWidth = constraints.maxWidth > 560
+              ? 460.0
+              : constraints.maxWidth;
+          return Center(
+            child: SizedBox(
+              width: maxWidth,
+              height: constraints.maxHeight,
+              child: _onboardingPage(index),
+            ),
+          );
+        },
       ),
     ),
   );
 
-  Widget _mobile(int index) => Column(
-    children: [
-      Expanded(
-        flex: 5,
-        child: _Illustration(path: _slides[index].image, radius: 0),
-      ),
-      Expanded(flex: 5, child: _content(index, horizontal: 28, compact: true)),
-    ],
-  );
-
-  Widget _wide(int index, BoxConstraints box) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1120, maxHeight: 720),
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Row(
+  Widget _onboardingPage(int index) {
+    final slide = _slides[index];
+    final last = index == _slides.length - 1;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxHeight;
+        // Panel dipendekkan agar perahu dan korban evakuasi lebih terlihat.
+        // Tinggi minimum menjaga teks serta tombol tetap muat di HP.
+        final panelHeight = (height * 0.285).clamp(225.0, 285.0);
+        // Foto WAJIB berlanjut di belakang lengkungan kiri. Jika hanya
+        // menutupi bagian atas, sudut lengkung terlihat putih di atas putih.
+        final imageHeight = height - panelHeight + 190;
+        // Fokus gambar tetap seperti revisi sebelumnya; panel lebih pendek
+        // sehingga bagian bawah foto pada ketiga slide lebih terlihat.
+        final imageAlignment = switch (index) {
+          0 => const Alignment(0.0, 0.55),
+          1 => const Alignment(0.0, 0.20),
+          _ => Alignment.center,
+        };
+        return Stack(
+          fit: StackFit.expand,
           children: [
-            Expanded(
-              flex: 11,
-              child: _Illustration(path: _slides[index].image, radius: 28),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: imageHeight,
+              child: Image.asset(
+                slide.image,
+                fit: BoxFit.cover,
+                alignment: imageAlignment,
+                filterQuality: FilterQuality.high,
+                semanticLabel: 'Foto informasi kesiapsiagaan banjir',
+              ),
             ),
-            const SizedBox(width: 36),
-            Expanded(
-              flex: 9,
-              child: _content(
-                index,
-                horizontal: 12,
-                compact: box.maxHeight < 640,
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: panelHeight,
+              child: Container(
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(165),
+                    topRight: Radius.zero,
+                  ),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+                    child: Column(
+                      children: [
+                        _Dots(count: _slides.length, selected: _page),
+                        const Spacer(),
+                        Text(
+                          slide.title,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            height: 1.18,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          slide.description,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            height: 1.45,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const Spacer(),
+                        SizedBox(
+                          height: 48,
+                          child: last
+                              ? SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton(
+                                    onPressed: _start,
+                                    child: const Text('Mulai'),
+                                  ),
+                                )
+                              : Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        onPressed: _start,
+                                        child: const Text('Lewati'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: ElevatedButton(
+                                        onPressed: _next,
+                                        child: const Text('Lanjut'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _content(
-    int index, {
-    required double horizontal,
-    required bool compact,
-  }) {
-    final slide = _slides[index];
-    final last = index == _slides.length - 1;
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        horizontal,
-        compact ? 12 : 24,
-        horizontal,
-        12,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Dots(count: _slides.length, selected: _page),
-          SizedBox(height: compact ? 12 : 24),
-          Row(
-            children: [
-              Image.asset(
-                'assets/images/logo_aplikasi.png',
-                width: 44,
-                height: 44,
-                fit: BoxFit.contain,
-                semanticLabel: 'Logo aplikasi',
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text(
-                  'Peringatan Dini Banjir\nSumatra Barat',
-                  style: TextStyle(
-                    color: AppTheme.primary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: compact ? 10 : 20),
-          Text(
-            slide.title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 24,
-              height: 1.2,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.textPrimary,
-            ),
-          ),
-          SizedBox(height: compact ? 8 : 14),
-          Text(
-            slide.description,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 16,
-              height: 1.45,
-              color: AppTheme.textPrimary,
-            ),
-          ),
-          SizedBox(height: compact ? 14 : 24),
-          if (last)
-            ElevatedButton(onPressed: _start, child: const Text('Mulai'))
-          else
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _start,
-                    child: const Text('Lewati'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _next,
-                    child: const Text('Lanjut'),
-                  ),
-                ),
-              ],
-            ),
-        ],
-      ),
+        );
+      },
     );
   }
-}
-
-class _Illustration extends StatelessWidget {
-  const _Illustration({required this.path, required this.radius});
-  final String path;
-  final double radius;
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(radius),
-    child: Image.asset(
-      path,
-      width: double.infinity,
-      fit: BoxFit.cover,
-      semanticLabel: 'Ilustrasi kesiapsiagaan banjir',
-    ),
-  );
 }
 
 class _Dots extends StatelessWidget {
@@ -284,7 +270,10 @@ class _OpeningTransitionScreen extends StatefulWidget {
 class _OpeningTransitionScreenState extends State<_OpeningTransitionScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  late final Animation<double> _appearance;
+  late final Animation<double> _logoFade;
+  late final Animation<double> _logoScale;
+  late final Animation<double> _titleFade;
+  late final Animation<double> _subtitleFade;
   bool _navigated = false;
 
   @override
@@ -292,11 +281,26 @@ class _OpeningTransitionScreenState extends State<_OpeningTransitionScreen>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 620),
+      duration: const Duration(milliseconds: 2350),
     )..addStatusListener(_onAnimationStatus);
-    _appearance = CurvedAnimation(
+
+    _logoFade = CurvedAnimation(
       parent: _controller,
-      curve: Curves.easeOutCubic,
+      curve: const Interval(0.06, 0.38, curve: Curves.easeOut),
+    );
+    _logoScale = Tween<double>(begin: 0.76, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: const Interval(0.06, 0.47, curve: Curves.easeOutBack),
+      ),
+    );
+    _titleFade = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.34, 0.64, curve: Curves.easeOut),
+    );
+    _subtitleFade = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.50, 0.78, curve: Curves.easeOut),
     );
     _controller.forward();
   }
@@ -325,39 +329,86 @@ class _OpeningTransitionScreenState extends State<_OpeningTransitionScreen>
     key: const Key('opening-transition'),
     backgroundColor: Colors.white,
     body: Center(
-      child: FadeTransition(
-        opacity: _appearance,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.86, end: 1).animate(_appearance),
-          child: Column(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) {
+          // Cahaya biru lembut; tetap di belakang logo dan tidak menutupi logo.
+          final glowStrength = _logoFade.value;
+          return Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Image.asset(
-                'assets/images/logo_aplikasi.png',
-                key: const Key('opening-logo'),
-                width: 156,
-                height: 156,
-                fit: BoxFit.contain,
-                semanticLabel: 'Logo aplikasi',
+              SizedBox(
+                width: 212,
+                height: 184,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: 205,
+                      height: 175,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            AppTheme.primary.withValues(
+                              alpha: 0.13 * glowStrength,
+                            ),
+                            AppTheme.primary.withValues(
+                              alpha: 0.035 * glowStrength,
+                            ),
+                            Colors.transparent,
+                          ],
+                          stops: const [0, 0.58, 1],
+                        ),
+                      ),
+                    ),
+                    Opacity(
+                      opacity: _logoFade.value,
+                      child: Transform.scale(
+                        scale: _logoScale.value,
+                        child: Image.asset(
+                          'assets/images/logo_aplikasi.png',
+                          key: const Key('opening-logo'),
+                          width: 156,
+                          height: 156,
+                          fit: BoxFit.contain,
+                          semanticLabel: 'Logo aplikasi',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 12),
-              const Text(
-                'Peringatan Dini Banjir',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppTheme.primary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
+              const SizedBox(height: 6),
+              Opacity(
+                opacity: _titleFade.value,
+                child: Transform.translate(
+                  offset: Offset(0, 12 * (1 - _titleFade.value)),
+                  child: const Text(
+                    'Peringatan Dini Banjir',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppTheme.primary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'Sumatra Barat',
-                style: TextStyle(color: AppTheme.textPrimary, fontSize: 16),
+              Opacity(
+                opacity: _subtitleFade.value,
+                child: Transform.translate(
+                  offset: Offset(0, 9 * (1 - _subtitleFade.value)),
+                  child: const Text(
+                    'Sumatra Barat',
+                    style: TextStyle(color: AppTheme.textPrimary, fontSize: 16),
+                  ),
+                ),
               ),
             ],
-          ),
-        ),
+          );
+        },
       ),
     ),
   );

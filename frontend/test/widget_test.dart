@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -18,7 +19,6 @@ import 'package:banjir_sumbar/services/report_photo_picker.dart';
 import 'package:banjir_sumbar/services/report_repository.dart';
 import 'package:banjir_sumbar/screens/titik_evakuasi_screen.dart';
 import 'package:banjir_sumbar/screens/peta_stasiun_screen.dart';
-import 'package:banjir_sumbar/screens/status_siaga_screen.dart';
 import 'package:banjir_sumbar/screens/curah_hujan_screen.dart';
 import 'package:banjir_sumbar/screens/donation_screen.dart';
 import 'package:banjir_sumbar/services/monitoring_station_api_client.dart';
@@ -86,6 +86,7 @@ void main() {
     ReportListLoader? reportLoader,
     NewsApiClient? newsApiClient,
     AlertApiClient? alertApiClient,
+    MonitoringStationApiClient? monitoringStationApiClient,
     WeatherApiClient? weatherApiClient,
     EvacuationLocationApiClient? evacuationLocationApiClient,
     EvacuationOriginProvider? evacuationOriginProvider,
@@ -111,6 +112,7 @@ void main() {
                 ),
               ),
             ),
+        monitoringStationApiClient: monitoringStationApiClient,
         weatherApiClient: weatherApiClient,
         evacuationLocationApiClient: evacuationLocationApiClient,
         evacuationOriginProvider: evacuationOriginProvider,
@@ -533,7 +535,7 @@ void main() {
   );
 
   testWidgets(
-    'ikon peringatan membuka daftar peringatan, Status Siaga tetap tersedia, dan CCTV membuka tab CCTV',
+    'tombol Status Siaga Beranda membuka daftar tanpa lonceng dan CCTV tetap berfungsi',
     (tester) async {
       await openApp(tester);
       await tester.tap(find.text('Lewati'));
@@ -541,13 +543,11 @@ void main() {
 
       await tester.tap(find.byKey(const Key('home-alerts')));
       await tester.pumpAndSettle();
-      expect(find.text('Peringatan'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('alerts-open-station-status')));
-      await tester.pumpAndSettle();
       expect(find.text('Status Siaga'), findsOneWidget);
+      expect(find.byKey(const Key('warning-settings')), findsOneWidget);
+      expect(find.byKey(const Key('warning-navigation')), findsOneWidget);
+      expect(find.byKey(const Key('warning-open-alerts')), findsNothing);
       await tester.tap(find.byKey(const Key('warning-back')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('alerts-back')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('CCTV'));
@@ -556,7 +556,6 @@ void main() {
       expect(find.byKey(const Key('station-map-type-tabs')), findsOneWidget);
     },
   );
-
   testWidgets('kartu prakiraan dan berita dapat digeser horizontal', (
     tester,
   ) async {
@@ -565,11 +564,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final nowWib = DateTime.now().toUtc().add(const Duration(hours: 7));
-    final forecastDays = List.generate(3, (day) {
+    final forecastDays = List.generate(6, (day) {
       final date = DateTime.utc(
         nowWib.year,
         nowWib.month,
-        nowWib.day + day + 1,
+        nowWib.day + day,
         12,
       );
       return List.generate(8, (index) {
@@ -639,7 +638,7 @@ void main() {
     );
     final forecastItems =
         forecastList.childrenDelegate as SliverChildListDelegate;
-    expect(forecastItems.children.length, 3);
+    expect(forecastItems.children.length, 6);
     final horizontalScroll = find.descendant(
       of: find.byKey(const Key('home-forecast-strip')),
       matching: find.byWidgetPredicate(
@@ -655,6 +654,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(scrollState.position.pixels, greaterThan(offsetBefore));
+    final offsetAfterTouch = scrollState.position.pixels;
+    await tester.drag(
+      find.byKey(const Key('home-forecast-list')),
+      const Offset(-120, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(scrollState.position.pixels, greaterThan(offsetAfterTouch));
     await tester.scrollUntilVisible(
       find.byKey(const Key('home-news-0')),
       300,
@@ -1853,6 +1860,22 @@ void main() {
       );
       expect(find.text('Hujan Ringan'), findsOneWidget);
       expect(find.byKey(const Key('weather-village')), findsOneWidget);
+      expect(find.text('Belum tersedia'), findsWidgets);
+      final weekScroll = find.descendant(
+        of: find.byKey(const Key('forecast-week-list')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.right,
+        ),
+      );
+      final weekPosition = tester.state<ScrollableState>(weekScroll).position;
+      await tester.drag(
+        find.byKey(const Key('forecast-week-list')),
+        const Offset(-500, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(weekPosition.pixels, greaterThan(0));
       expect(
         tester.widget<Text>(find.byKey(const Key('forecast-temperature'))).data,
         '0\u00B0 C',
@@ -1872,103 +1895,6 @@ void main() {
       expect(find.text('Kelembapan: 0%'), findsOneWidget);
     },
   );
-
-  testWidgets('Status Siaga menyaring data API dan membuka ID server', (
-    tester,
-  ) async {
-    final requests = <http.Request>[];
-    Map<String, dynamic> serverStation({
-      required String id,
-      required String name,
-      required String area,
-      required String status,
-    }) => {
-      'id': id,
-      'name': name,
-      'area': area,
-      'street_name': null,
-      'station_type': 'awlr',
-      'latitude': -0.9,
-      'longitude': 100.4,
-      'source_name': 'DATA UJI',
-      'thresholds_cm': null,
-      'status': status,
-      'latest_water_level': {
-        'value_cm': 100,
-        'measured_at': '2026-10-26T10:00:00+07:00',
-      },
-      'latest_rainfall': null,
-      'water_level_history_24h': [
-        {'value_cm': 90, 'measured_at': '2026-10-26T09:00:00+07:00'},
-        {'value_cm': 100, 'measured_at': '2026-10-26T10:00:00+07:00'},
-      ],
-      'rainfall_history_24h': <Object>[],
-    };
-    final rows = [
-      serverStation(
-        id: 'station-server-padang',
-        name: 'Pos DATA UJI Padang',
-        area: 'Kota Padang',
-        status: 'waspada',
-      ),
-      serverStation(
-        id: 'station-server-solok',
-        name: 'Pos DATA UJI Solok',
-        area: 'Kota Solok',
-        status: 'bahaya',
-      ),
-    ];
-    final mock = MockClient((request) async {
-      requests.add(request);
-      if (request.url.path == '/api/stations.php') {
-        return http.Response(
-          jsonEncode({'success': true, 'stations': rows}),
-          200,
-        );
-      }
-      return http.Response(
-        jsonEncode({'success': true, 'station': rows.last}),
-        200,
-      );
-    });
-    addTearDown(mock.close);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: StatusSiagaScreen(
-          apiClient: MonitoringStationApiClient(client: mock),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Jumlah pos: 2'), findsOneWidget);
-    expect(find.text('100 cm'), findsNWidgets(2));
-    await tester.tap(find.byKey(const Key('warning-area-Kota Solok')));
-    await tester.pumpAndSettle();
-    expect(find.text('Jumlah pos: 1'), findsOneWidget);
-    expect(
-      find.byKey(const Key('status-card-station-server-solok')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const Key('status-card-station-server-padang')),
-      findsNothing,
-    );
-
-    await tester.tap(
-      find.byKey(const Key('status-station-station-server-solok')),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      requests.any(
-        (request) =>
-            request.url.path == '/api/stations/detail.php' &&
-            request.url.queryParameters['id'] == 'station-server-solok',
-      ),
-      isTrue,
-    );
-    expect(find.byKey(const Key('live-station-source-banner')), findsOneWidget);
-  });
 }
 
 class _FakeReportPhotoPicker implements ReportPhotoPicker {

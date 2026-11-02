@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/evacuation_location.dart';
 import '../services/evacuation_location_api_client.dart';
+import '../services/settings_navigation.dart';
 import '../theme/app_theme.dart';
 import 'curah_hujan_screen.dart';
 import 'donation_screen.dart';
@@ -149,8 +150,10 @@ class _TitikEvakuasiScreenState extends State<TitikEvakuasiScreen> {
         _EvacuationFilter.all => true,
         _EvacuationFilter.points =>
           location.category == EvacuationCategory.evacuationPoint,
+        // Jalur adalah mode navigasi menuju titik evakuasi, bukan
+        // kategori tersendiri pada tabel evacuation_locations.
         _EvacuationFilter.routes =>
-          location.category == EvacuationCategory.evacuationRoute,
+          location.category == EvacuationCategory.evacuationPoint,
         _EvacuationFilter.posts => location.category == EvacuationCategory.post,
       };
       final queryMatches =
@@ -217,6 +220,28 @@ class _TitikEvakuasiScreenState extends State<TitikEvakuasiScreen> {
     }
   }
 
+  Future<void> _openRoute(EvacuationLocation destination) async {
+    final params = <String, String>{
+      'api': '1',
+      'destination': '${destination.latitude},${destination.longitude}',
+      'travelmode': 'driving',
+    };
+    // Tanpa titik awal, Google Maps menentukan lokasi perangkat sendiri.
+    // Titik awal manual dikirim eksplisit agar rute sesuai pilihan pengguna.
+    if (_origin != null) {
+      params['origin'] = '${_origin!.latitude},${_origin!.longitude}';
+    }
+    final uri = Uri.https('www.google.com', '/maps/dir/', params);
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        _showMessage('Google Maps tidak dapat dibuka. Coba lagi.');
+      }
+    } catch (_) {
+      if (mounted) _showMessage('Google Maps tidak dapat dibuka. Coba lagi.');
+    }
+  }
+
   void _setManualOrigin(LatLng point) {
     setState(() {
       _origin = point;
@@ -261,10 +286,10 @@ class _TitikEvakuasiScreenState extends State<TitikEvakuasiScreen> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
-            key: const Key('evacuation-refresh'),
-            tooltip: 'Muat ulang lokasi',
-            onPressed: _loadingLocations ? null : _loadLocations,
-            icon: const Icon(Icons.refresh),
+            key: const Key('evacuation-settings'),
+            tooltip: 'Pengaturan',
+            onPressed: () => SettingsNavigation.open(context),
+            icon: const Icon(Icons.settings),
           ),
         ],
       ),
@@ -318,6 +343,27 @@ class _TitikEvakuasiScreenState extends State<TitikEvakuasiScreen> {
               ),
               const SizedBox(height: 14),
               _buildMap(locations, selected),
+              if (_filter == _EvacuationFilter.routes) ...[
+                const SizedBox(height: 10),
+                const Text(
+                  'Pilih titik evakuasi pada peta atau daftar, kemudian buka '
+                  'petunjuk arah di Google Maps. Rute belum diverifikasi aman '
+                  'dari banjir.',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+                if (selected != null) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      key: const Key('evacuation-open-route'),
+                      onPressed: () => _openRoute(selected),
+                      icon: const Icon(Icons.directions),
+                      label: Text('Buka rute ke ${selected.name}'),
+                    ),
+                  ),
+                ],
+              ],
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 key: const Key('evacuation-use-location'),
@@ -368,7 +414,7 @@ class _TitikEvakuasiScreenState extends State<TitikEvakuasiScreen> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Informasi lokasi bersumber dari data yang dikelola admin. Petunjuk arah bukan jaminan rute aman dari banjir.',
+                'Lokasi demo akademik dari database admin, belum diverifikasi sebagai tempat evakuasi resmi. Petunjuk arah bukan jaminan rute aman dari banjir.',
                 style: TextStyle(color: AppTheme.textSecondary),
               ),
               const SizedBox(height: 10),
@@ -426,11 +472,15 @@ class _TitikEvakuasiScreenState extends State<TitikEvakuasiScreen> {
                             location.point,
                           ),
                     onSelect: () => _select(location),
+                    onRoute: _filter == _EvacuationFilter.routes
+                        ? () => _openRoute(location)
+                        : null,
                     onDetail: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => EvacuationDetailScreen(
                           locationId: location.id,
                           apiClient: _apiClient,
+                          initialLocation: location,
                         ),
                       ),
                     ),
@@ -497,7 +547,8 @@ class _TitikEvakuasiScreenState extends State<TitikEvakuasiScreen> {
                       height: 54,
                       child: Semantics(
                         button: true,
-                        label: '${location.name}, ${location.area}',
+                        label:
+                            '${_displayLocationName(location.name)}, ${location.area}',
                         child: GestureDetector(
                           key: Key('evacuation-marker-${location.id}'),
                           onTap: () => _select(location, scrollToCard: true),
@@ -577,7 +628,7 @@ class _TitikEvakuasiScreenState extends State<TitikEvakuasiScreen> {
               child: const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                 child: Text(
-                  'Lokasi dari server',
+                  'Lokasi simulasi • dari server',
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -656,9 +707,6 @@ class _TitikEvakuasiScreenState extends State<TitikEvakuasiScreen> {
   );
 
   String _emptyMapMessage() {
-    if (_filter == _EvacuationFilter.routes && _query.isEmpty) {
-      return 'Tidak ada rute untuk ditampilkan di peta.';
-    }
     if (_locations.isEmpty && _query.isEmpty) {
       return 'Belum ada lokasi evakuasi tersedia.';
     }
@@ -747,9 +795,7 @@ class _EmptyResults extends StatelessWidget {
     child: Padding(
       padding: const EdgeInsets.all(18),
       child: Text(
-        filter == _EvacuationFilter.routes && query.isEmpty
-            ? 'Data jalur evakuasi belum tersedia. Jalur hanya akan tampil setelah data rute resmi tersedia.'
-            : !hasLocations && query.isEmpty
+        !hasLocations && query.isEmpty
             ? 'Belum ada lokasi evakuasi yang tersedia.'
             : 'Tidak ada lokasi evakuasi yang cocok dengan filter atau pencarian.',
       ),
@@ -765,12 +811,14 @@ class _LocationCard extends StatelessWidget {
     required this.distanceKm,
     required this.onSelect,
     required this.onDetail,
+    this.onRoute,
   });
   final EvacuationLocation location;
   final bool selected;
   final double? distanceKm;
   final VoidCallback onSelect;
   final VoidCallback onDetail;
+  final VoidCallback? onRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -802,7 +850,7 @@ class _LocationCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      location.name,
+                      _displayLocationName(location.name),
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
@@ -848,6 +896,17 @@ class _LocationCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                    if (onRoute != null) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: onRoute,
+                          icon: const Icon(Icons.directions),
+                          label: const Text('Buka Jalur Google Maps'),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     SizedBox(
                       width: double.infinity,
@@ -886,7 +945,9 @@ class EvacuationDetailScreen extends StatefulWidget {
     super.key,
     required this.locationId,
     required this.apiClient,
+    this.initialLocation,
   });
+  final EvacuationLocation? initialLocation;
   final String locationId;
   final EvacuationLocationApiClient apiClient;
 
@@ -902,12 +963,16 @@ class _EvacuationDetailScreenState extends State<EvacuationDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _loadDetail();
+    // Data daftar sudah berasal dari API. Gunakan sebagai detail awal agar
+    // ID demo yang ditolak endpoint detail tidak menghalangi tampilan.
+    _location = widget.initialLocation;
+    _loading = _location == null;
+    if (_location == null) _loadDetail();
   }
 
   Future<void> _loadDetail() async {
     setState(() {
-      _loading = true;
+      _loading = _location == null;
       _error = null;
     });
     try {
@@ -922,13 +987,15 @@ class _EvacuationDetailScreenState extends State<EvacuationDetailScreen> {
     } on EvacuationLocationApiException catch (error) {
       if (!mounted) return;
       setState(() {
-        _error = error.message;
+        _error = _location == null ? error.message : null;
         _loading = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'Detail lokasi evakuasi gagal dimuat. Coba lagi.';
+        _error = _location == null
+            ? 'Detail lokasi evakuasi gagal dimuat. Coba lagi.'
+            : null;
         _loading = false;
       });
     }
@@ -951,10 +1018,10 @@ class _EvacuationDetailScreenState extends State<EvacuationDetailScreen> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
-            key: const Key('evacuation-detail-refresh'),
-            tooltip: 'Muat ulang detail',
-            onPressed: _loading ? null : _loadDetail,
-            icon: const Icon(Icons.refresh),
+            key: const Key('evacuation-detail-settings'),
+            tooltip: 'Pengaturan',
+            onPressed: () => SettingsNavigation.open(context),
+            icon: const Icon(Icons.settings),
           ),
         ],
       ),
@@ -1009,7 +1076,7 @@ class _EvacuationDetailScreenState extends State<EvacuationDetailScreen> {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              location.name,
+                              _displayLocationName(location.name),
                               key: const Key('evacuation-detail-title'),
                               style: Theme.of(context).textTheme.titleLarge,
                             ),
@@ -1096,7 +1163,7 @@ class _EvacuationDetailScreenState extends State<EvacuationDetailScreen> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Petunjuk arah membuka aplikasi peta umum ke koordinat lokasi. Rute belum diverifikasi aman dari banjir; ikuti arahan petugas dan kondisi lapangan.',
+                      'Lokasi ini adalah data simulasi akademik, bukan pos evakuasi resmi. Petunjuk arah membuka Google Maps; rute belum diverifikasi aman dari banjir.',
                       style: TextStyle(
                         color: AppTheme.textSecondary,
                         height: 1.4,
@@ -1231,3 +1298,7 @@ String _categoryName(EvacuationCategory category) => switch (category) {
   EvacuationCategory.evacuationRoute => 'Jalur Evakuasi',
   EvacuationCategory.post => 'Posko',
 };
+
+// Nama singkat untuk presentasi; status simulasi tetap dijelaskan pada UI.
+String _displayLocationName(String name) =>
+    name.replaceFirst(RegExp(r'^Demo\s+', caseSensitive: false), '');

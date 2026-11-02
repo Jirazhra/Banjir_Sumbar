@@ -3,37 +3,52 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/admin_monitoring_station.dart';
+import '../models/sitaba_station.dart';
 import '../services/monitoring_station_api_client.dart';
 import '../services/settings_navigation.dart';
+import '../services/sitaba_station_api_client.dart';
 import '../theme/app_theme.dart';
+import '../utils/sitaba_demo_data.dart';
+import '../utils/sitaba_station_presentation.dart';
+import '../widgets/app_bottom_navigation_bar.dart';
 import 'curah_hujan_screen.dart';
 import 'donation_screen.dart';
-import 'detail_pos_screen.dart';
+import 'sitaba_detail_pos_screen.dart';
 
-enum _StationType { awlr, arr, combined, cctv }
+enum _StationType { awlr, arr, cctv }
 
+/// AWLR uses the same SITABA stations as Status Siaga and Detail Pos.
+/// ARR/CCTV remain separate monitoring sources; they are not falsely attributed
+/// to SITABA stations.
 class PetaStasiunScreen extends StatefulWidget {
-  const PetaStasiunScreen({super.key, this.openCctv = false, this.apiClient});
+  const PetaStasiunScreen({
+    super.key,
+    this.openCctv = false,
+    this.apiClient,
+    this.sitabaClient,
+  });
 
   final bool openCctv;
   final MonitoringStationApiClient? apiClient;
+  final SitabaStationApiClient? sitabaClient;
 
   @override
   State<PetaStasiunScreen> createState() => _PetaStasiunScreenState();
 }
 
 class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
-  static const _tabs = ['AWLR', 'ARR', 'Gabungan', 'CCTV'];
   final _mapController = MapController();
   final _searchController = TextEditingController();
-  late final MonitoringStationApiClient _apiClient =
+  late final _sitabaClient = widget.sitabaClient ?? SitabaStationApiClient();
+  late final _monitoringClient =
       widget.apiClient ?? MonitoringStationApiClient();
   late _StationType _type = widget.openCctv
       ? _StationType.cctv
       : _StationType.awlr;
+  SitabaStationsResponse? _sitabaResponse;
+  List<AdminMonitoringStation> _monitoring = const [];
+  String? _selectedKey;
   String _query = '';
-  String? _selectedId;
-  List<AdminMonitoringStation> _stations = const [];
   String? _error;
   bool _loading = true;
   bool _tileError = false;
@@ -44,50 +59,49 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
     _loadStations();
   }
 
+  bool _valid(double latitude, double longitude) =>
+      latitude.isFinite &&
+      longitude.isFinite &&
+      latitude >= -90 &&
+      latitude <= 90 &&
+      longitude >= -180 &&
+      longitude <= 180;
+
   Future<void> _loadStations() async {
-    final previousSelection = _selectedId == null
-        ? null
-        : _stations.where((station) => station.id == _selectedId).firstOrNull;
+    if (_type == _StationType.cctv) {
+      setState(() {
+        _loading = false;
+        _error = null;
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final stations = await _apiClient.fetchStations();
-      if (!mounted) return;
-      final typeMatches = _filterType(stations);
-      final nextSelectedId =
-          typeMatches.any((station) => station.id == _selectedId)
-          ? _selectedId
-          : typeMatches.firstOrNull?.id;
-      final nextSelection = nextSelectedId == null
-          ? null
-          : typeMatches
-                .where((station) => station.id == nextSelectedId)
-                .firstOrNull;
-      setState(() {
-        _stations = stations;
-        _selectedId = nextSelectedId;
-        _loading = false;
-      });
-      if (nextSelection != null &&
-          (previousSelection == null ||
-              previousSelection.id != nextSelection.id ||
-              previousSelection.latitude != nextSelection.latitude ||
-              previousSelection.longitude != nextSelection.longitude)) {
-        final selectionToCenter = nextSelection;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _selectedId != selectionToCenter.id) return;
-          try {
-            _mapController.move(
-              LatLng(selectionToCenter.latitude, selectionToCenter.longitude),
-              _mapController.camera.zoom,
-            );
-          } catch (_) {
-            // The map may not be attached yet while the first request resolves.
-          }
+      if (_type == _StationType.awlr) {
+        final response = await _sitabaClient.fetchStations();
+        if (!mounted) return;
+        setState(() {
+          _sitabaResponse = response;
+          _loading = false;
+        });
+      } else {
+        final stations = await _monitoringClient.fetchStations();
+        if (!mounted) return;
+        setState(() {
+          _monitoring = stations;
+          _loading = false;
         });
       }
+      _centerFirstVisible();
+    } on SitabaStationApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error.message;
+      });
     } on MonitoringStationApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -98,70 +112,127 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Daftar pos gagal dimuat. Periksa koneksi lalu coba lagi.';
+        _error = 'Data stasiun gagal dimuat. Periksa koneksi lalu coba lagi.';
       });
     }
   }
 
-  List<AdminMonitoringStation> _filterType(
-    List<AdminMonitoringStation> stations,
-  ) => stations.where((station) {
-    switch (_type) {
-      case _StationType.awlr:
-        return station.stationType == 'awlr';
-      case _StationType.arr:
-        return station.stationType == 'arr';
-      case _StationType.combined:
-        return station.stationType == 'awlr_arr';
-      case _StationType.cctv:
-        return station.stationType == 'cctv';
-    }
-  }).toList();
-
-  List<AdminMonitoringStation> get _matches {
-    final query = _query.trim().toLowerCase();
-    return _filterType(_stations).where((station) {
-      return query.isEmpty ||
-          '${station.name} ${station.area} ${station.streetName ?? ''}'
-              .toLowerCase()
-              .contains(query);
-    }).toList();
+  List<SitabaStation> get _awlrMatches {
+    final q = _query.trim().toLowerCase();
+    return (_sitabaResponse?.stations ?? const <SitabaStation>[])
+        .where((s) => _valid(s.latitude, s.longitude))
+        .where(
+          (s) =>
+              q.isEmpty ||
+              '${sitabaDisplayName(s.name)} ${sitabaDemoFor(s)?.area ?? ''} ${s.manager}'
+                  .toLowerCase()
+                  .contains(q),
+        )
+        .toList();
   }
 
-  AdminMonitoringStation? get _selected {
-    for (final station in _matches) {
-      if (station.id == _selectedId) return station;
-    }
-    return null;
+  // ARR markers are limited to the West Sumatra map area.
+  // Coordinates outside this area are excluded, not silently corrected.
+  bool _inWestSumatra(double lat, double lon) =>
+      lat >= -3.5 && lat <= 0.8 && lon >= 98.0 && lon <= 102.5;
+
+  List<AdminMonitoringStation> get _otherMatches {
+    if (_type == _StationType.cctv) return const [];
+    final q = _query.trim().toLowerCase();
+    const type = 'arr';
+    return _monitoring
+        .where((s) => s.stationType == type)
+        .where(
+          (s) =>
+              _valid(s.latitude, s.longitude) &&
+              _inWestSumatra(s.latitude, s.longitude),
+        )
+        .where(
+          (s) =>
+              q.isEmpty ||
+              '${s.name} ${s.area} ${s.streetName ?? ''}'
+                  .toLowerCase()
+                  .contains(q),
+        )
+        .toList();
   }
 
-  void _select(AdminMonitoringStation? station) {
-    setState(() => _selectedId = station?.id);
-    if (station != null) {
-      _mapController.move(LatLng(station.latitude, station.longitude), 10);
+  String _keyForSitaba(SitabaStation s) => 'sitaba-${s.id}';
+  String _keyForMonitoring(AdminMonitoringStation s) => 'monitoring-${s.id}';
+
+  SitabaStation? get _selectedAwlr {
+    final rows = _awlrMatches;
+    for (final s in rows) {
+      if (_keyForSitaba(s) == _selectedKey) return s;
     }
+    return rows.isEmpty ? null : rows.first;
   }
 
-  void _changeType(_StationType type) {
-    setState(() {
-      _type = type;
-      _selectedId = null;
-      _query = '';
-      _searchController.clear();
+  AdminMonitoringStation? get _selectedOther {
+    final rows = _otherMatches;
+    for (final s in rows) {
+      if (_keyForMonitoring(s) == _selectedKey) return s;
+    }
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  void _centerFirstVisible() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final latLng = _type == _StationType.awlr
+          ? (_selectedAwlr == null
+                ? null
+                : LatLng(_selectedAwlr!.latitude, _selectedAwlr!.longitude))
+          : (_selectedOther == null
+                ? null
+                : LatLng(_selectedOther!.latitude, _selectedOther!.longitude));
+      if (latLng == null) {
+        try {
+          _mapController.move(const LatLng(-0.65, 100.35), 8);
+        } catch (_) {}
+        return;
+      }
+      try {
+        _mapController.move(latLng, 9);
+      } catch (_) {
+        /* Map not attached yet. */
+      }
     });
   }
 
-  Future<void> _openDetail(AdminMonitoringStation station) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => LiveDetailPosScreen(
-          stationId: station.id,
-          initialStation: station,
-          apiClient: _apiClient,
-        ),
-      ),
+  void _select(String key, LatLng point) {
+    setState(() => _selectedKey = key);
+    _mapController.move(
+      point,
+      _mapController.camera.zoom < 9 ? 10 : _mapController.camera.zoom,
     );
-    if (mounted) await _loadStations();
+  }
+
+  void _changeType(_StationType type) {
+    if (_type == type) return;
+    setState(() {
+      _type = type;
+      _selectedKey = null;
+      _query = '';
+      _searchController.clear();
+      _error = null;
+    });
+    _loadStations();
+  }
+
+  void _openDetail() {
+    if (_type == _StationType.awlr) {
+      final station = _selectedAwlr;
+      if (station == null) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => SitabaDetailPosScreen(
+            station: station,
+            cacheStale: _sitabaResponse?.cacheStale ?? false,
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -173,14 +244,18 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final matches = _matches;
-    final selection = _selected;
+    final awlr = _type == _StationType.awlr;
+    final sitaba = awlr ? _selectedAwlr : null;
+    final other = awlr ? null : _selectedOther;
+    final count = _type == _StationType.cctv
+        ? 0
+        : (awlr ? _awlrMatches.length : _otherMatches.length);
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
           key: const Key('station-map-back'),
           tooltip: 'Kembali',
-          icon: const Icon(Icons.arrow_back),
+          icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: const Text('Peta Stasiun'),
@@ -188,12 +263,6 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
         backgroundColor: AppTheme.primary,
         foregroundColor: Colors.white,
         actions: [
-          IconButton(
-            key: const Key('station-map-refresh'),
-            tooltip: 'Muat ulang data pos',
-            onPressed: _loading ? null : _loadStations,
-            icon: const Icon(Icons.refresh),
-          ),
           IconButton(
             key: const Key('station-map-settings'),
             tooltip: 'Pengaturan',
@@ -217,22 +286,19 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
                     ),
                     ButtonSegment(value: _StationType.arr, label: Text('ARR')),
                     ButtonSegment(
-                      value: _StationType.combined,
-                      label: Text('Gabungan'),
-                    ),
-                    ButtonSegment(
                       value: _StationType.cctv,
                       label: Text('CCTV'),
                     ),
                   ],
                   selected: {_type},
-                  onSelectionChanged: (value) => _changeType(value.first),
+                  onSelectionChanged: (selection) =>
+                      _changeType(selection.first),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   key: const Key('station-map-search'),
                   controller: _searchController,
-                  onChanged: (value) => setState(() => _query = value),
+                  onChanged: (text) => setState(() => _query = text),
                   decoration: InputDecoration(
                     hintText: 'Cari nama stasiun atau wilayah',
                     prefixIcon: const Icon(Icons.search),
@@ -251,37 +317,44 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
                     isDense: true,
                   ),
                 ),
-                if (_query.trim().isNotEmpty && matches.isNotEmpty)
+                if (_query.trim().isNotEmpty && count > 0)
                   Card(
                     margin: const EdgeInsets.only(top: 6),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxHeight: 150),
                       child: ListView(
                         shrinkWrap: true,
-                        children: matches
-                            .map(
-                              (station) => ListTile(
-                                key: Key('station-search-result-${station.id}'),
-                                dense: true,
-                                selected: station.id == _selectedId,
-                                leading: const Icon(
-                                  Icons.location_on_outlined,
-                                  color: AppTheme.primary,
-                                ),
-                                title: Text(
-                                  station.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  station.area,
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                                onTap: () => _select(station),
-                              ),
-                            )
-                            .toList(),
+                        children: awlr
+                            ? _awlrMatches
+                                  .map(
+                                    (s) => ListTile(
+                                      dense: true,
+                                      key: Key('station-search-result-${s.id}'),
+                                      title: Text(sitabaDisplayName(s.name)),
+                                      subtitle: Text(
+                                        sitabaDemoFor(s)?.area ?? s.manager,
+                                      ),
+                                      onTap: () => _select(
+                                        _keyForSitaba(s),
+                                        LatLng(s.latitude, s.longitude),
+                                      ),
+                                    ),
+                                  )
+                                  .toList()
+                            : _otherMatches
+                                  .map(
+                                    (s) => ListTile(
+                                      dense: true,
+                                      key: Key('station-search-result-${s.id}'),
+                                      title: Text(s.name),
+                                      subtitle: Text(s.area),
+                                      onTap: () => _select(
+                                        _keyForMonitoring(s),
+                                        LatLng(s.latitude, s.longitude),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
                       ),
                     ),
                   ),
@@ -296,7 +369,7 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
                   mapController: _mapController,
                   options: const MapOptions(
                     initialCenter: LatLng(-0.65, 100.35),
-                    initialZoom: 7.1,
+                    initialZoom: 8,
                     minZoom: 5,
                     maxZoom: 17,
                   ),
@@ -313,65 +386,35 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
                       },
                     ),
                     MarkerLayer(
-                      markers: matches.map((station) {
-                        final isSelected = station.id == selection?.id;
-                        return Marker(
-                          point: LatLng(station.latitude, station.longitude),
-                          width: 48,
-                          height: 54,
-                          child: Semantics(
-                            button: true,
-                            label:
-                                '${station.name}, ${station.area}, ${_statusLabel(station.status)}',
-                            child: GestureDetector(
-                              key: Key('station-marker-${station.id}'),
-                              onTap: () => _select(station),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: isSelected ? 38 : 32,
-                                    height: isSelected ? 38 : 32,
-                                    decoration: BoxDecoration(
-                                      color: _statusColor(station.status),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: isSelected
-                                            ? AppTheme.primary
-                                            : Colors.white,
-                                        width: isSelected ? 4 : 2,
-                                      ),
-                                      boxShadow: const [
-                                        BoxShadow(
-                                          color: Colors.black38,
-                                          blurRadius: 5,
-                                          offset: Offset(0, 2),
-                                        ),
-                                      ],
-                                    ),
-                                    child: Icon(
-                                      station.stationType == 'cctv'
-                                          ? Icons.videocam_outlined
-                                          : Icons.water,
-                                      size: 18,
-                                      color: Colors.white,
-                                    ),
+                      markers: awlr
+                          ? _awlrMatches
+                                .map(
+                                  (s) => _marker(
+                                    key: _keyForSitaba(s),
+                                    point: LatLng(s.latitude, s.longitude),
+                                    selected: s.id == sitaba?.id,
+                                    icon: Icons.water,
+                                    label: sitabaDisplayName(s.name),
                                   ),
-                                  const Icon(
-                                    Icons.arrow_drop_down,
-                                    size: 14,
-                                    color: AppTheme.primary,
+                                )
+                                .toList()
+                          : _otherMatches
+                                .map(
+                                  (s) => _marker(
+                                    key: _keyForMonitoring(s),
+                                    point: LatLng(s.latitude, s.longitude),
+                                    selected: s.id == other?.id,
+                                    icon: _type == _StationType.cctv
+                                        ? Icons.videocam_outlined
+                                        : Icons.water_drop_outlined,
+                                    label: s.name,
                                   ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
+                                )
+                                .toList(),
                     ),
                     RichAttributionWidget(
                       alignment: AttributionAlignment.bottomRight,
-                      attributions: [
+                      attributions: const [
                         TextSourceAttribution('© OpenStreetMap contributors'),
                       ],
                     ),
@@ -388,15 +431,12 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
                       child: const Padding(
                         padding: EdgeInsets.all(10),
                         child: Text(
-                          'Sebagian peta gagal dimuat. Periksa koneksi internet lalu coba geser atau buka kembali halaman.',
+                          'Sebagian peta gagal dimuat. Periksa koneksi internet.',
                         ),
                       ),
                     ),
                   ),
-                if (_loading ||
-                    _error != null ||
-                    _stations.isEmpty ||
-                    matches.isEmpty)
+                if (_loading || _error != null || count == 0)
                   Positioned.fill(
                     child: ColoredBox(
                       color: Colors.white.withValues(alpha: 0.78),
@@ -416,60 +456,38 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
                                         ),
                                       ),
                                       SizedBox(width: 12),
-                                      Text('Memuat pos dari server…'),
-                                    ],
-                                  )
-                                : _error != null
-                                ? Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.cloud_off_outlined,
-                                        color: AppTheme.primary,
-                                        size: 38,
-                                      ),
-                                      const SizedBox(height: 8),
-                                      SizedBox(
-                                        width: 300,
-                                        child: Text(
-                                          _error!,
-                                          key: const Key('station-map-error'),
-                                          textAlign: TextAlign.center,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      FilledButton.icon(
-                                        key: const Key('station-map-retry'),
-                                        onPressed: _loadStations,
-                                        icon: const Icon(Icons.refresh),
-                                        label: const Text('Coba lagi'),
-                                      ),
+                                      Text('Memuat data pos…'),
                                     ],
                                   )
                                 : Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(
-                                        _stations.isEmpty
-                                            ? Icons.sensors_off_outlined
-                                            : Icons.search_off_outlined,
+                                        _error == null
+                                            ? Icons.location_off_outlined
+                                            : Icons.cloud_off_outlined,
                                         color: AppTheme.primary,
-                                        size: 38,
+                                        size: 36,
                                       ),
                                       const SizedBox(height: 8),
-                                      Text(
-                                        _stations.isEmpty
-                                            ? 'Belum ada pos yang tersedia.'
-                                            : 'Tidak ada pos ${_tabs[_type.index]} yang cocok dengan pencarian.',
-                                        key: const Key('station-map-empty'),
-                                        textAlign: TextAlign.center,
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 300,
+                                        ),
+                                        child: Text(
+                                          _error ??
+                                              (_type == _StationType.cctv
+                                                  ? 'CCTV belum tersedia. Belum ada kamera yang terhubung ke sistem.'
+                                                  : 'Tidak ada pos ${_type.name.toUpperCase()} dengan koordinat Sumatera Barat yang cocok.'),
+                                          textAlign: TextAlign.center,
+                                        ),
                                       ),
                                       const SizedBox(height: 12),
-                                      OutlinedButton.icon(
-                                        onPressed: _loadStations,
-                                        icon: const Icon(Icons.refresh),
-                                        label: const Text('Muat ulang'),
-                                      ),
+                                      if (_error != null)
+                                        OutlinedButton(
+                                          onPressed: _loadStations,
+                                          child: const Text('Coba lagi'),
+                                        ),
                                     ],
                                   ),
                           ),
@@ -480,166 +498,159 @@ class _PetaStasiunScreenState extends State<PetaStasiunScreen> {
               ],
             ),
           ),
-          _StationSummary(
-            station: selection,
-            onDetail: selection == null ? null : () => _openDetail(selection),
-          ),
+          if (_type != _StationType.cctv) _summary(sitaba, other),
         ],
       ),
-      bottomNavigationBar: BottomNavigationBar(
+      bottomNavigationBar: AppBottomNavigationBar(
         currentIndex: 0,
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: AppTheme.primary,
-        unselectedItemColor: AppTheme.textPrimary,
         onTap: (index) {
           if (index == 0) {
             Navigator.of(context).popUntil((route) => route.isFirst);
-          }
-          if (index == 1) {
+          } else if (index == 1) {
             Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const CurahHujanScreen()),
             );
-          }
-          if (index == 2) {
+          } else if (index == 2) {
             Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const DonationScreen()),
             );
+          } else if (index == 3) {
+            Navigator.of(context).pushNamed('/reports');
           }
-          if (index == 3) Navigator.of(context).pushNamed('/reports');
         },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            label: 'Beranda',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.water_drop_outlined),
-            label: 'Curah hujan',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.volunteer_activism_outlined),
-            label: 'Donasi',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.assignment_outlined),
-            label: 'Laporan',
-          ),
-        ],
       ),
     );
   }
-}
 
-class _StationSummary extends StatelessWidget {
-  const _StationSummary({required this.station, required this.onDetail});
-  final AdminMonitoringStation? station;
-  final VoidCallback? onDetail;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-    decoration: const BoxDecoration(
-      color: Colors.white,
-      boxShadow: [
-        BoxShadow(
-          color: Color(0x22000000),
-          blurRadius: 8,
-          offset: Offset(0, -2),
-        ),
-      ],
-    ),
-    child: station == null
-        ? const Text(
-            'Pilih marker untuk melihat ringkasan stasiun.',
-            textAlign: TextAlign.center,
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${station!.name} • ${station!.area}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  Chip(
-                    label: Text(
-                      _statusLabel(station!.status),
-                      style: TextStyle(
-                        color: _statusForeground(station!.status),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    backgroundColor: _statusColor(station!.status),
-                    side: BorderSide.none,
-                    visualDensity: VisualDensity.compact,
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 7),
-                  ),
+  Marker _marker({
+    required String key,
+    required LatLng point,
+    required bool selected,
+    required IconData icon,
+    required String label,
+  }) => Marker(
+    point: point,
+    width: 48,
+    height: 54,
+    child: Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        key: Key('station-marker-$key'),
+        onTap: () => _select(key, point),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: selected ? 38 : 32,
+              height: selected ? 38 : 32,
+              decoration: BoxDecoration(
+                color: selected ? AppTheme.primary : const Color(0xFF2E9D5B),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white,
+                  width: selected ? 4 : 2,
+                ),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black38, blurRadius: 5),
                 ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                _latestSummary(station!),
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppTheme.textSecondary,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  key: const Key('station-map-detail'),
-                  onPressed: onDetail,
-                  child: const Text('Lihat Detail Lokasi'),
-                ),
-              ),
-            ],
-          ),
+              child: Icon(icon, size: 18, color: Colors.white),
+            ),
+            const Icon(
+              Icons.arrow_drop_down,
+              size: 14,
+              color: AppTheme.primary,
+            ),
+          ],
+        ),
+      ),
+    ),
   );
-}
 
-String _latestSummary(AdminMonitoringStation station) {
-  final values = <String>[];
-  if (station.waterLevel != null) {
-    values.add('Tinggi muka air: ${_number(station.waterLevel!.value)} cm');
+  Widget _summary(SitabaStation? sitaba, AdminMonitoringStation? other) {
+    final name = sitaba == null ? other?.name : sitabaDisplayName(sitaba.name);
+    final area = sitaba == null
+        ? other?.area
+        : (sitabaDemoFor(sitaba)?.area ?? sitaba.manager);
+    final demo = sitaba == null ? null : sitabaDemoFor(sitaba);
+    final info = sitaba != null
+        ? (demo == null
+              ? 'Belum ada nilai simulasi.'
+              : 'Tinggi muka air: ${demo.cm} cm · ${demo.trend} (simulasi)')
+        : other == null
+        ? ''
+        : (other.waterLevel != null
+              ? 'Tinggi muka air: ${other.waterLevel!.value} cm'
+              : other.rainfall != null
+              ? 'Pengamatan hujan: ${other.rainfall!.value} mm'
+              : 'Belum ada pengukuran.');
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x22000000),
+            blurRadius: 8,
+            offset: Offset(0, -2),
+          ),
+        ],
+      ),
+      child: name == null
+          ? const Text(
+              'Pilih marker untuk melihat ringkasan stasiun.',
+              textAlign: TextAlign.center,
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$name · $area',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                if (sitaba != null)
+                  Text(
+                    'Status sumber: ${sitaba.status ?? 'Belum tersedia'}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                Text(
+                  info,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                if (sitaba != null)
+                  const Text(
+                    'Nilai cm dan tren adalah simulasi akademik, bukan pengukuran resmi.',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                if (sitaba != null) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      key: const Key('station-map-detail'),
+                      onPressed: _openDetail,
+                      child: const Text('Lihat Detail Lokasi'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+    );
   }
-  if (station.rainfall != null) {
-    values.add('Pengamatan hujan: ${_number(station.rainfall!.value)} mm');
-  }
-  return values.isEmpty ? 'Belum ada pengukuran.' : values.join(' • ');
 }
-
-String _number(double value) => value == value.roundToDouble()
-    ? value.toInt().toString()
-    : value
-          .toStringAsFixed(2)
-          .replaceFirst(RegExp(r'0+$'), '')
-          .replaceFirst(RegExp(r'\.$'), '');
-
-Color _statusColor(String? status) => switch (status) {
-  'normal' => const Color(0xFF2E9D5B),
-  'waspada' => const Color(0xFFE6B800),
-  'siaga' => const Color(0xFFE96512),
-  'bahaya' => const Color(0xFFD93636),
-  _ => const Color(0xFF687780),
-};
-
-Color _statusForeground(String? status) =>
-    status == 'waspada' ? const Color(0xFF242000) : Colors.white;
-
-String _statusLabel(String? status) => switch (status) {
-  'normal' => 'Normal',
-  'waspada' => 'Waspada',
-  'siaga' => 'Siaga',
-  'bahaya' => 'Bahaya',
-  _ => 'Status belum tersedia',
-};

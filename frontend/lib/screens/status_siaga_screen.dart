@@ -1,20 +1,37 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-import '../models/admin_monitoring_station.dart';
-import '../models/app_preferences.dart';
-import '../services/app_preferences_repository.dart';
+import '../models/sitaba_station.dart';
+import '../services/alert_api_client.dart';
 import '../services/monitoring_station_api_client.dart';
 import '../services/settings_navigation.dart';
+import '../services/sitaba_station_api_client.dart';
 import '../theme/app_theme.dart';
+import '../utils/sitaba_station_presentation.dart';
+import '../utils/sitaba_demo_data.dart';
+import '../widgets/app_bottom_navigation_bar.dart';
 import 'curah_hujan_screen.dart';
-import 'detail_pos_screen.dart';
 import 'donation_screen.dart';
+import 'sitaba_detail_pos_screen.dart';
 
-enum _StationSort { highestStatus, name, area }
+enum _StationSort {
+  nameAscending,
+  nameDescending,
+  newestMeasurement,
+  oldestMeasurement,
+  highestDemo,
+  lowestDemo,
+}
 
 class StatusSiagaScreen extends StatefulWidget {
-  const StatusSiagaScreen({super.key, this.apiClient});
-
+  const StatusSiagaScreen({
+    super.key,
+    this.sitabaClient,
+    this.alertApiClient,
+    this.apiClient,
+  });
+  final SitabaStationApiClient? sitabaClient;
+  final AlertApiClient? alertApiClient;
   final MonitoringStationApiClient? apiClient;
 
   @override
@@ -22,14 +39,13 @@ class StatusSiagaScreen extends StatefulWidget {
 }
 
 class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
-  late final MonitoringStationApiClient _apiClient =
-      widget.apiClient ?? MonitoringStationApiClient();
+  late final SitabaStationApiClient _sitabaClient =
+      widget.sitabaClient ?? SitabaStationApiClient();
   final _searchController = TextEditingController();
-  List<AdminMonitoringStation> _stations = const [];
+  SitabaStationsResponse? _response;
   String? _selectedArea;
   String _query = '';
-  bool _onlyMonitored = false;
-  _StationSort _sort = _StationSort.highestStatus;
+  _StationSort _sort = _StationSort.nameAscending;
   String? _error;
   bool _loading = true;
 
@@ -45,15 +61,13 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
       _error = null;
     });
     try {
-      final stations = await _apiClient.fetchStations();
+      final response = await _sitabaClient.fetchStations();
       if (!mounted) return;
       setState(() {
-        _stations = stations
-            .where((station) => station.supportsWaterLevel)
-            .toList();
+        _response = response;
         _loading = false;
       });
-    } on MonitoringStationApiException catch (error) {
+    } on SitabaStationApiException catch (error) {
       if (!mounted) return;
       setState(() {
         _error = error.message;
@@ -62,40 +76,55 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'Daftar pos gagal dimuat. Periksa koneksi lalu coba lagi.';
+        _error = 'Data pos SITABA belum dapat dimuat. Coba lagi.';
         _loading = false;
       });
     }
   }
 
-  List<AdminMonitoringStation> _visibleStations({
-    required String selectedArea,
-    required Set<String> monitoredIds,
-  }) {
-    final query = _query.trim().toLowerCase();
-    final result = _stations.where((station) {
-      final location = '${station.area} ${station.streetName ?? ''}'
-          .toLowerCase();
-      final matchesArea =
-          selectedArea == 'Semua' || station.area == selectedArea;
-      final matchesSearch =
-          query.isEmpty ||
-          '${station.name} $location'.toLowerCase().contains(query);
-      return matchesArea &&
-          matchesSearch &&
-          (!_onlyMonitored || monitoredIds.contains(station.id));
+  List<SitabaStation> _visibleStations(List<SitabaStation> source) {
+    final rows = source.where((station) {
+      final area = sitabaDemoFor(station)?.area ?? 'Wilayah lainnya';
+      return (_selectedArea == null || _selectedArea == area) &&
+          sitabaNameMatches(station, _query);
     }).toList();
     switch (_sort) {
-      case _StationSort.highestStatus:
-        result.sort(
-          (a, b) => _statusRank(b.status).compareTo(_statusRank(a.status)),
+      case _StationSort.nameAscending:
+        rows.sort(
+          (a, b) =>
+              sitabaDisplayName(a.name).compareTo(sitabaDisplayName(b.name)),
         );
-      case _StationSort.name:
-        result.sort((a, b) => a.name.compareTo(b.name));
-      case _StationSort.area:
-        result.sort((a, b) => a.area.compareTo(b.area));
+      case _StationSort.nameDescending:
+        rows.sort(
+          (a, b) =>
+              sitabaDisplayName(b.name).compareTo(sitabaDisplayName(a.name)),
+        );
+      case _StationSort.newestMeasurement:
+        rows.sort(
+          (a, b) => (b.measuredAt?.millisecondsSinceEpoch ?? -1).compareTo(
+            a.measuredAt?.millisecondsSinceEpoch ?? -1,
+          ),
+        );
+      case _StationSort.oldestMeasurement:
+        rows.sort(
+          (a, b) => (a.measuredAt?.millisecondsSinceEpoch ?? 0).compareTo(
+            b.measuredAt?.millisecondsSinceEpoch ?? 0,
+          ),
+        );
+      case _StationSort.highestDemo:
+        rows.sort(
+          (a, b) => (sitabaDemoFor(b)?.cm ?? -1).compareTo(
+            sitabaDemoFor(a)?.cm ?? -1,
+          ),
+        );
+      case _StationSort.lowestDemo:
+        rows.sort(
+          (a, b) => (sitabaDemoFor(a)?.cm ?? 999999).compareTo(
+            sitabaDemoFor(b)?.cm ?? 999999,
+          ),
+        );
     }
-    return result;
+    return rows;
   }
 
   @override
@@ -106,27 +135,15 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final preferences =
-        AppPreferencesScope.maybeOf(context)?.value ?? const AppPreferences();
-    final defaultRegion = preferences.primaryRegion == 'Seluruh Sumatra Barat'
-        ? 'Semua'
-        : preferences.primaryRegion;
-    final selectedArea = _selectedArea ?? defaultRegion;
-    final areas = [
-      'Semua',
-      ..._stations.map((station) => station.area).toSet(),
-    ];
-    final stations = _visibleStations(
-      selectedArea: selectedArea,
-      monitoredIds: preferences.monitoredStationIds.toSet(),
-    );
-
+    final response = _response;
+    final sourceStations = response?.stations ?? const <SitabaStation>[];
+    final stations = _visibleStations(sourceStations);
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
           key: const Key('warning-back'),
-          tooltip: 'Kembali ke beranda',
-          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: const Text('Status Siaga'),
@@ -135,12 +152,6 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
-            key: const Key('warning-refresh'),
-            tooltip: 'Muat ulang data pos',
-            onPressed: _loading ? null : _loadStations,
-            icon: const Icon(Icons.refresh),
-          ),
-          IconButton(
             key: const Key('warning-settings'),
             tooltip: 'Pengaturan',
             icon: const Icon(Icons.settings),
@@ -148,400 +159,445 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
           ),
         ],
       ),
-      body: _loading
+      body: _loading && response == null
           ? const Center(
-              child: CircularProgressIndicator(key: Key('warning-loading')),
+              child: CircularProgressIndicator(key: Key('status-loading')),
             )
-          : _error != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.cloud_off_outlined,
-                      size: 44,
-                      color: AppTheme.primary,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _error!,
-                      key: const Key('warning-error'),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton.icon(
-                      key: const Key('warning-retry'),
-                      onPressed: _loadStations,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Coba lagi'),
-                    ),
-                  ],
-                ),
-              ),
-            )
+          : _error != null && response == null
+          ? _errorState()
           : Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 940),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
+                constraints: const BoxConstraints(maxWidth: 980),
+                child: Column(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE2F1FF),
-                        borderRadius: BorderRadius.circular(14),
+                    if (response != null) _sourceBanner(response),
+                    _searchField(),
+                    _filterStrip(sourceStations),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                      child: _sortDropdown(),
+                    ),
+                    if (_error != null && response != null)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          'Pembaruan gagal. Data cache terakhir ditampilkan.',
+                        ),
                       ),
-                      child: const Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.info_outline, color: AppTheme.primary),
-                          SizedBox(width: 9),
-                          Expanded(
-                            child: Text(
-                              'Status dan pengukuran muka air berasal dari data pos di server.',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                height: 1.4,
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: _loadStations,
+                        child: ListView(
+                          key: const Key('status-station-list'),
+                          padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                'Jumlah pos: ${stations.length}',
+                                key: const Key('warning-count'),
+                                style: const TextStyle(
+                                  color: AppTheme.textSecondary,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      key: const Key('warning-search'),
-                      controller: _searchController,
-                      onChanged: (value) => setState(() => _query = value),
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search),
-                        hintText: 'Cari nama pos, kota, atau jalan',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        isDense: true,
-                        suffixIcon: _query.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: 'Hapus pencarian',
-                                icon: const Icon(Icons.clear),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _query = '');
-                                },
+                            if (stations.isEmpty)
+                              const Card(
+                                key: Key('warning-empty-state'),
+                                child: Padding(
+                                  padding: EdgeInsets.all(20),
+                                  child: Text(
+                                    'Tidak ada pos yang cocok dengan filter atau pencarian.',
+                                  ),
+                                ),
+                              )
+                            else
+                              ...stations.map(
+                                (station) => _SitabaStationCard(
+                                  station: station,
+                                  cacheStale: response?.cacheStale ?? false,
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => SitabaDetailPosScreen(
+                                        station: station,
+                                        cacheStale:
+                                            response?.cacheStale ?? false,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      height: 46,
-                      child: ListView.separated(
-                        key: const Key('warning-area-filters'),
-                        scrollDirection: Axis.horizontal,
-                        itemCount: areas.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 8),
-                        itemBuilder: (context, index) {
-                          final area = areas[index];
-                          final selected = area == selectedArea;
-                          return ChoiceChip(
-                            key: Key(
-                              'warning-area-${index == 0 ? 'all' : area}',
-                            ),
-                            label: Text(area),
-                            selected: selected,
-                            showCheckmark: false,
-                            selectedColor: AppTheme.primary,
-                            backgroundColor: const Color(0xFFB9D2EC),
-                            labelStyle: TextStyle(
-                              color: selected
-                                  ? Colors.white
-                                  : AppTheme.textPrimary,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.normal,
-                            ),
-                            onSelected: (_) =>
-                                setState(() => _selectedArea = area),
-                          );
-                        },
-                      ),
-                    ),
-                    if (preferences.monitoredStationIds.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      FilterChip(
-                        key: const Key('warning-only-monitored'),
-                        selected: _onlyMonitored,
-                        avatar: const Icon(Icons.visibility_outlined, size: 18),
-                        label: const Text('Hanya pos yang dipantau'),
-                        onSelected: (value) =>
-                            setState(() => _onlyMonitored = value),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<_StationSort>(
-                      key: const Key('warning-sort'),
-                      isExpanded: true,
-                      initialValue: _sort,
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(
-                          Icons.swap_vert,
-                          color: Color(0xFF159447),
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(28)),
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: _StationSort.highestStatus,
-                          child: Text(
-                            'Urutan: tingkat bahaya tertinggi',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        DropdownMenuItem(
-                          value: _StationSort.name,
-                          child: Text(
-                            'Urutan: nama pos A–Z',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        DropdownMenuItem(
-                          value: _StationSort.area,
-                          child: Text(
-                            'Urutan: wilayah A–Z',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                      onChanged: (value) => setState(
-                        () => _sort = value ?? _StationSort.highestStatus,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Jumlah pos: ${stations.length}${_onlyMonitored ? ' • hanya pos pantauan' : ''}',
-                      key: const Key('warning-count'),
-                      style: const TextStyle(color: AppTheme.textSecondary),
-                    ),
-                    const SizedBox(height: 8),
-                    if (stations.isEmpty)
-                      Card(
-                        key: const Key('warning-empty-state'),
-                        child: Padding(
-                          padding: const EdgeInsets.all(22),
-                          child: Column(
-                            children: [
-                              Text(
-                                _stations.isEmpty
-                                    ? 'Belum ada pos muka air yang tersedia.'
-                                    : 'Tidak ada pos yang cocok dengan pencarian atau filter ini.',
-                              ),
-                              const SizedBox(height: 10),
-                              OutlinedButton.icon(
-                                key: const Key('warning-empty-refresh'),
-                                onPressed: _loadStations,
-                                icon: const Icon(Icons.refresh),
-                                label: const Text('Muat ulang'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      ...stations.map(
-                        (station) => _StationStatusCard(
-                          station: station,
-                          onTap: () => Navigator.of(context).push<void>(
-                            MaterialPageRoute<void>(
-                              builder: (_) => LiveDetailPosScreen(
-                                stationId: station.id,
-                                initialStation: station,
-                                apiClient: _apiClient,
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(2, 12, 2, 12),
+                              child: Text(
+                                'SIMULASI AKADEMIK: angka cm, tren, dan pengelompokan wilayah adalah contoh untuk tugas kuliah, bukan pengukuran SITABA. Nama pos dan status Siaga berasal dari SITABA. Data lama tidak menunjukkan kondisi terkini.',
+                                key: Key('status-data-note'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.4,
+                                  color: AppTheme.textSecondary,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
-                      ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Warna status mengikuti status dari server. Jika pengukuran atau ambang belum tersedia, status tidak dapat ditentukan.',
-                      style: TextStyle(
-                        color: AppTheme.textSecondary,
-                        fontSize: 12,
-                        height: 1.45,
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-      bottomNavigationBar: BottomNavigationBar(
+      bottomNavigationBar: AppBottomNavigationBar(
         key: const Key('warning-navigation'),
         currentIndex: 0,
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: AppTheme.primary,
-        unselectedItemColor: AppTheme.textPrimary,
         onTap: (index) {
           if (index == 0) {
             Navigator.of(context).popUntil((route) => route.isFirst);
-          }
-          if (index == 1) {
+          } else if (index == 1) {
             Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const CurahHujanScreen()),
             );
-          }
-          if (index == 2) {
+          } else if (index == 2) {
             Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const DonationScreen()),
             );
-          }
-          if (index == 3) {
+          } else if (index == 3) {
             Navigator.of(context).pushNamed('/reports');
           }
         },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            label: 'Beranda',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.water_drop_outlined),
-            label: 'Curah hujan',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.volunteer_activism_outlined),
-            label: 'Donasi',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.assignment_outlined),
-            label: 'Laporan',
-          ),
-        ],
       ),
     );
   }
+
+  Widget _errorState() => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.cloud_off_outlined,
+            size: 44,
+            color: AppTheme.primary,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _error ?? 'Data SITABA belum dapat dimuat.',
+            key: const Key('warning-error'),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const Key('warning-retry'),
+            onPressed: _loadStations,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Coba lagi'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _sourceBanner(SitabaStationsResponse response) => Container(
+    margin: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    decoration: BoxDecoration(
+      color: const Color(0xFFE2F1FF),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.water_outlined, color: AppTheme.primary),
+        const SizedBox(width: 10),
+        const Expanded(
+          child: Text(
+            'Sumber pos: SITABA',
+            key: Key('sitaba-source-banner'),
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+          ),
+        ),
+        IconButton(
+          key: const Key('warning-refresh'),
+          tooltip: 'Perbarui data',
+          visualDensity: VisualDensity.compact,
+          onPressed: _loading ? null : _loadStations,
+          icon: const Icon(Icons.refresh, color: AppTheme.primary),
+        ),
+      ],
+    ),
+  );
+
+  Widget _searchField() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+    child: SizedBox(
+      height: 46,
+      child: TextField(
+        key: const Key('warning-search'),
+        controller: _searchController,
+        onChanged: (value) => setState(() => _query = value),
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.search),
+          hintText: 'Cari nama pos',
+          isDense: true,
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Hapus pencarian',
+                  icon: const Icon(Icons.clear),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _query = '');
+                  },
+                ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _filterStrip(List<SitabaStation> stations) {
+    final areas =
+        stations
+            .map((s) => sitabaDemoFor(s)?.area ?? 'Wilayah lainnya')
+            .toSet()
+            .toList()
+          ..sort();
+    final preferred = <String>[
+      'Kota Padang',
+      'Kota Bukittinggi',
+      'Kota Payakumbuh',
+      'Kota Pariaman',
+    ];
+    final entries = <String?>[
+      null,
+      ...preferred,
+      ...areas.where((area) => !preferred.contains(area)),
+    ];
+    return SizedBox(
+      height: 52,
+      child: ScrollConfiguration(
+        behavior: const MaterialScrollBehavior().copyWith(
+          dragDevices: {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.trackpad,
+          },
+        ),
+        child: ListView.separated(
+          key: const Key('warning-area-filters'),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          scrollDirection: Axis.horizontal,
+          itemCount: entries.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final area = entries[index];
+            final selected = area == _selectedArea;
+            return ChoiceChip(
+              key: Key('warning-area-${area ?? 'all'}'),
+              label: Text(area ?? 'Semua'),
+              selected: selected,
+              showCheckmark: false,
+              selectedColor: AppTheme.primary,
+              backgroundColor: const Color(0xFFB9D2EC),
+              labelStyle: TextStyle(
+                color: selected ? Colors.white : const Color(0xFF132536),
+                fontWeight: FontWeight.w700,
+              ),
+              onSelected: (_) => setState(() => _selectedArea = area),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _sortDropdown() => DropdownButtonFormField<_StationSort>(
+    key: const Key('warning-sort'),
+    isExpanded: true,
+    initialValue: _sort,
+    decoration: InputDecoration(
+      prefixIcon: const Icon(Icons.swap_vert, color: Color(0xFF159447)),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(28),
+        borderSide: const BorderSide(color: Color(0xFF8B98A5)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(28),
+        borderSide: const BorderSide(color: Color(0xFF8B98A5)),
+      ),
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    ),
+    items: const [
+      DropdownMenuItem(
+        value: _StationSort.nameAscending,
+        child: Text('Urutan: nama pos A–Z'),
+      ),
+      DropdownMenuItem(
+        value: _StationSort.nameDescending,
+        child: Text('Urutan: nama pos Z–A'),
+      ),
+      DropdownMenuItem(
+        value: _StationSort.newestMeasurement,
+        child: Text('Urutan: pengukuran terbaru'),
+      ),
+      DropdownMenuItem(
+        value: _StationSort.oldestMeasurement,
+        child: Text('Urutan: pengukuran terlama'),
+      ),
+      DropdownMenuItem(
+        value: _StationSort.highestDemo,
+        child: Text('Urutan: air tertinggi (demo)'),
+      ),
+      DropdownMenuItem(
+        value: _StationSort.lowestDemo,
+        child: Text('Urutan: air terendah (demo)'),
+      ),
+    ],
+    onChanged: (value) =>
+        setState(() => _sort = value ?? _StationSort.nameAscending),
+  );
 }
 
-class _StationStatusCard extends StatelessWidget {
-  const _StationStatusCard({required this.station, required this.onTap});
-
-  final AdminMonitoringStation station;
+class _SitabaStationCard extends StatelessWidget {
+  const _SitabaStationCard({
+    required this.station,
+    required this.cacheStale,
+    required this.onTap,
+  });
+  final SitabaStation station;
+  final bool cacheStale;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final status = station.status;
-    final measurement = station.waterLevel;
-    final location = station.streetName?.trim();
-    final locationLine = location == null || location.isEmpty
-        ? station.area
-        : '${station.area}, $location';
-    final measuredAt = measurement == null
-        ? 'Waktu pengukuran belum tersedia'
-        : _formatWib(measurement.measuredAt);
-
+    final demo = sitabaDemoFor(station);
+    final isOld = cacheStale || station.measurementStale;
+    final status = station.status?.trim().isNotEmpty == true
+        ? station.status!.trim()
+        : 'Status belum tersedia';
+    final measured = station.measuredAt == null
+        ? 'Waktu belum tersedia'
+        : '${_formatDateTime(station.measuredAt!)} WIB';
+    final level = demo == null ? '—' : '${demo.cm} cm';
     return Card(
       key: Key('status-card-${station.id}'),
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
       color: Colors.white,
+      elevation: 1.3,
+      shadowColor: const Color(0x22000000),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: const BorderSide(color: Color(0xFFADB3BB)),
+        borderRadius: BorderRadius.circular(22),
+        side: const BorderSide(color: Color(0xFFD0D7DE)),
       ),
       child: InkWell(
-        key: Key('status-station-${station.id}'),
+        key: Key('status-open-detail-${station.id}'),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(22),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          station.name,
-                          key: Key('status-name-${station.id}'),
-                          style: const TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          '$locationLine • $measuredAt',
-                          key: Key('status-location-time-${station.id}'),
-                          softWrap: true,
-                          style: const TextStyle(
-                            color: AppTheme.textSecondary,
-                            fontSize: 14,
-                            height: 1.35,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      sitabaDisplayName(station.name),
+                      key: Key('status-name-${station.id}'),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF142A3D),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        measurement == null
-                            ? 'Belum tersedia'
-                            : '${_formatNumber(measurement.value)} cm',
-                        key: Key('status-water-level-${station.id}'),
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Tinggi muka air',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    level,
+                    key: Key('status-water-level-${station.id}'),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF142A3D),
+                    ),
                   ),
+                  const Icon(Icons.chevron_right, size: 22),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${demo?.area ?? station.manager} · $measured',
+                      key: Key('status-location-time-${station.id}'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                  if (demo != null) ...[
+                    Icon(demo.trendIcon, size: 18, color: demo.trendColor),
+                    const SizedBox(width: 3),
+                    Text(
+                      demo.trend,
+                      style: TextStyle(
+                        color: demo.trendColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (isOld) ...[
+                const SizedBox(height: 5),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    key: Key('status-stale-${station.id}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFE7C2),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'Data lama',
+                      style: TextStyle(
+                        color: Color(0xFF8A4B08),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
               Container(
                 key: Key('status-label-${station.id}'),
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 9,
-                  horizontal: 12,
-                ),
+                height: 34,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: _statusColor(status),
-                  borderRadius: BorderRadius.circular(13),
+                  color: sitabaStatusColor(station.status),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  _statusName(status),
-                  textAlign: TextAlign.center,
+                  status,
                   style: TextStyle(
-                    color: status == 'waspada' ? Colors.black : Colors.white,
+                    color: sitabaStatusTextColor(station.status),
                     fontWeight: FontWeight.w700,
-                    fontSize: 16,
+                    fontSize: 14,
                   ),
                 ),
               ),
@@ -553,38 +609,24 @@ class _StationStatusCard extends StatelessWidget {
   }
 }
 
-int _statusRank(String? status) => switch (status) {
-  'bahaya' => 4,
-  'siaga' => 3,
-  'waspada' => 2,
-  'normal' => 1,
-  _ => 0,
-};
-
-Color _statusColor(String? status) => switch (status) {
-  'normal' => const Color(0xFF2E9D5B),
-  'waspada' => const Color(0xFFE6B800),
-  'siaga' => const Color(0xFFE96512),
-  'bahaya' => const Color(0xFFD93636),
-  _ => const Color(0xFF687780),
-};
-
-String _statusName(String? status) => switch (status) {
-  'normal' => 'Normal',
-  'waspada' => 'Waspada',
-  'siaga' => 'Siaga',
-  'bahaya' => 'Bahaya',
-  _ => 'Status belum tersedia',
-};
-
-String _formatNumber(double value) => value == value.roundToDouble()
-    ? value.toInt().toString()
-    : value
-          .toStringAsFixed(2)
-          .replaceFirst(RegExp(r'0+$'), '')
-          .replaceFirst(RegExp(r'\.$'), '');
-
-String _formatWib(DateTime instant) {
+String _formatDateTime(DateTime instant) {
   final value = instant.toUtc().add(const Duration(hours: 7));
-  return '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year} ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')} WIB';
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+  final day = value.day.toString().padLeft(2, '0');
+  final hour = value.hour.toString().padLeft(2, '0');
+  final minute = value.minute.toString().padLeft(2, '0');
+  return '$day ${months[value.month - 1]} ${value.year} $hour:$minute';
 }

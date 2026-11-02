@@ -326,67 +326,98 @@ class _ReportScreenState extends State<ReportScreen> {
 
 class _ReportCard extends StatelessWidget {
   const _ReportCard({required this.report, required this.onTap, super.key});
+
   final FloodReport report;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    elevation: 2,
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(22),
-      side: const BorderSide(color: Color(0xFFB6B6B6)),
-    ),
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _ReportPhoto(report: report, width: 92, height: 92),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 1,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: Color(0xFFE0E7EF)),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    report.location,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                  _ReportPhoto(report: report, width: 120, height: 120),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          report.location,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          report.description,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            height: 1.4,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        _StatusBadge(status: report.status),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    report.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Dilaporkan: ${formatReportTime(report.reportedAt)}',
-                    style: const TextStyle(
-                      color: AppTheme.textSecondary,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: _StatusBadge(status: report.status),
                   ),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              const Divider(height: 1, color: Color(0xFFE8EDF2)),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.access_time_outlined,
+                    size: 15,
+                    color: AppTheme.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Dilaporkan ${formatReportTime(report.reportedAt)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: onTap,
+                    icon: const Icon(Icons.arrow_forward_ios, size: 13),
+                    iconAlignment: IconAlignment.end,
+                    label: const Text('Lihat Detail'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class ReportDetailScreen extends StatelessWidget {
@@ -395,7 +426,9 @@ class ReportDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const muted = AppTheme.textSecondary;
     return Scaffold(
+      backgroundColor: const Color(0xFFF4F7FB),
       appBar: AppBar(
         leading: IconButton(
           key: const Key('report-detail-back'),
@@ -404,6 +437,7 @@ class ReportDetailScreen extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: const Text('Detail Laporan'),
+        centerTitle: true,
         backgroundColor: AppTheme.primary,
         foregroundColor: Colors.white,
       ),
@@ -411,67 +445,165 @@ class ReportDetailScreen extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
             children: [
-              _ReportPhoto(
-                report: report,
-                width: double.infinity,
-                height: 230,
-                large: true,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: _ReportPhoto(
+                  report: report,
+                  width: double.infinity,
+                  height: 235,
+                  large: true,
+                ),
               ),
               const SizedBox(height: 16),
-              Text(
-                report.location,
-                key: const Key('report-detail-location'),
-                style: Theme.of(context).textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: _reportPanelDecoration(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.place_outlined,
+                          color: AppTheme.primary,
+                          size: 19,
+                        ),
+                        const SizedBox(width: 6),
+                        const Text(
+                          'LOKASI KEJADIAN',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.1,
+                            color: muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 9),
+                    Text(
+                      report.location,
+                      key: const Key('report-detail-location'),
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.textPrimary,
+                        height: 1.25,
+                      ),
+                    ),
+                    const SizedBox(height: 13),
+                    _StatusBadge(status: report.status),
+                  ],
+                ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               if (report.status == FloodReportStatus.verified &&
                   report.latitude != null &&
                   report.longitude != null) ...[
-                ReportLocationMap(
-                  latitude: report.latitude!,
-                  longitude: report.longitude!,
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: _reportPanelDecoration(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const _ReportSectionTitle(
+                        icon: Icons.map_outlined,
+                        title: 'Titik Lokasi',
+                      ),
+                      const SizedBox(height: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: ReportLocationMap(
+                          latitude: report.latitude!,
+                          longitude: report.longitude!,
+                        ),
+                      ),
+                      const SizedBox(height: 9),
+                      const Text(
+                        'Titik yang ditandai pelapor; lokasi ini bukan verifikasi kejadian.',
+                        style: TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Titik yang ditandai pelapor; lokasi ini bukan verifikasi kejadian.',
-                  style: TextStyle(color: AppTheme.textSecondary, fontSize: 12),
-                ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
               ],
-              Text(
-                report.description,
-                key: const Key('report-detail-description'),
-                style: const TextStyle(height: 1.5),
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: _reportPanelDecoration(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const _ReportSectionTitle(
+                      icon: Icons.notes_outlined,
+                      title: 'Kondisi Genangan',
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      report.description,
+                      key: const Key('report-detail-description'),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.65,
+                        color: AppTheme.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: _reportPanelDecoration(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const _ReportSectionTitle(
+                      icon: Icons.info_outline,
+                      title: 'Informasi Laporan',
+                    ),
+                    const SizedBox(height: 12),
+                    _DetailInfo(
+                      label: 'Waktu kejadian',
+                      value:
+                          '${formatReportTime(report.occurredAt ?? report.reportedAt)} WIB',
+                    ),
+                    const Divider(height: 20, color: Color(0xFFE8EDF2)),
+                    _DetailInfo(
+                      label: 'Waktu pelaporan',
+                      value: '${formatReportTime(report.reportedAt)} WIB',
+                    ),
+                    if (report.floodDepthCm != null) ...[
+                      const Divider(height: 20, color: Color(0xFFE8EDF2)),
+                      _DetailInfo(
+                        label: 'Tinggi genangan',
+                        value: '${formatDepth(report.floodDepthCm!)} cm',
+                      ),
+                    ],
+                    const Divider(height: 20, color: Color(0xFFE8EDF2)),
+                    _DetailInfo(
+                      label: 'Status',
+                      value: statusLabel(report.status),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 16),
-              _DetailInfo(
-                label: 'Waktu kejadian',
-                value:
-                    '${formatReportTime(report.occurredAt ?? report.reportedAt)} WIB',
-              ),
-              _DetailInfo(
-                label: 'Waktu pelaporan',
-                value: '${formatReportTime(report.reportedAt)} WIB',
-              ),
-              if (report.floodDepthCm != null)
-                _DetailInfo(
-                  label: 'Tinggi genangan',
-                  value: '${formatDepth(report.floodDepthCm!)} cm',
-                ),
-              _DetailInfo(label: 'Status', value: statusLabel(report.status)),
-              const SizedBox(height: 12),
               if (report.isSimulation)
                 const Text(
                   'Data contoh untuk tampilan. Foto ilustrasi bukan bukti kejadian pada lokasi atau waktu laporan ini.',
-                  style: TextStyle(color: AppTheme.textSecondary, height: 1.5),
+                  style: TextStyle(color: muted, fontSize: 12, height: 1.5),
                 ),
               if (!report.isSimulation)
                 const Text(
                   'Laporan dari masyarakat.',
-                  style: TextStyle(color: AppTheme.textSecondary, height: 1.5),
+                  style: TextStyle(color: muted, fontSize: 12, height: 1.5),
                 ),
               if (report.photoCredit != null)
                 Padding(
@@ -479,7 +611,7 @@ class ReportDetailScreen extends StatelessWidget {
                   child: Text(
                     report.photoCredit!,
                     style: const TextStyle(
-                      color: AppTheme.textSecondary,
+                      color: muted,
                       fontSize: 12,
                       height: 1.4,
                     ),
@@ -505,6 +637,47 @@ class ReportDetailScreen extends StatelessWidget {
       bottomNavigationBar: const _ReportNavigationBar(),
     );
   }
+}
+
+BoxDecoration _reportPanelDecoration() => BoxDecoration(
+  color: Colors.white,
+  borderRadius: BorderRadius.circular(18),
+  border: Border.all(color: const Color(0xFFE2E9F2)),
+  boxShadow: const [
+    BoxShadow(color: Color(0x0B1D3557), blurRadius: 12, offset: Offset(0, 3)),
+  ],
+);
+
+class _ReportSectionTitle extends StatelessWidget {
+  const _ReportSectionTitle({required this.icon, required this.title});
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: const Color(0xFFEAF3FF),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: AppTheme.primary, size: 19),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Text(
+          title,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 class ReportFormScreen extends StatefulWidget {
@@ -551,6 +724,7 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFF4F7FB),
     appBar: AppBar(
       leading: IconButton(
         key: const Key('report-form-back'),
@@ -559,6 +733,7 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
         onPressed: () => Navigator.of(context).pop(),
       ),
       title: const Text('Lapor Genangan'),
+      centerTitle: true,
       backgroundColor: AppTheme.primary,
       foregroundColor: Colors.white,
     ),
@@ -569,8 +744,36 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
           key: _formKey,
           child: ListView(
             key: const Key('report-form-scrollable'),
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 30),
             children: [
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: _reportPanelDecoration(),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _ReportSectionTitle(
+                      icon: Icons.edit_note_outlined,
+                      title: 'Laporkan Kondisi Genangan',
+                    ),
+                    SizedBox(height: 9),
+                    Text(
+                      'Isi informasi kejadian dengan jelas agar laporan dapat diperiksa oleh admin.',
+                      style: TextStyle(
+                        color: AppTheme.textSecondary,
+                        height: 1.5,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              const _ReportSectionTitle(
+                icon: Icons.place_outlined,
+                title: 'Lokasi Kejadian',
+              ),
+              const SizedBox(height: 12),
               TextFormField(
                 key: const Key('report-location-input'),
                 controller: _locationController,
@@ -660,7 +863,12 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 22),
+              const _ReportSectionTitle(
+                icon: Icons.subject_outlined,
+                title: 'Deskripsi Kejadian',
+              ),
+              const SizedBox(height: 12),
               TextFormField(
                 key: const Key('report-description-input'),
                 controller: _descriptionController,
@@ -678,11 +886,24 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                     _serverErrors['description'] ??
                     ReportService.validateDescription(value),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 22),
+              const _ReportSectionTitle(
+                icon: Icons.add_photo_alternate_outlined,
+                title: 'Dokumentasi Foto',
+              ),
+              const SizedBox(height: 12),
               _photoInput(),
-              const SizedBox(height: 14),
+              const SizedBox(height: 22),
+              const _ReportSectionTitle(
+                icon: Icons.event_outlined,
+                title: 'Waktu Kejadian',
+              ),
+              const SizedBox(height: 12),
               Card(
                 margin: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
                 child: ListTile(
                   key: const Key('report-event-time'),
                   leading: const Icon(Icons.schedule, color: AppTheme.primary),
@@ -710,7 +931,12 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                     ),
                   ),
                 ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 22),
+              const _ReportSectionTitle(
+                icon: Icons.straighten_outlined,
+                title: 'Informasi Tambahan',
+              ),
+              const SizedBox(height: 12),
               TextFormField(
                 key: const Key('report-depth-input'),
                 controller: _depthController,
@@ -749,6 +975,13 @@ class _ReportFormScreenState extends State<ReportFormScreen> {
                   ),
                 ),
               FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.primary,
+                  minimumSize: const Size.fromHeight(52),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
                 key: const Key('report-submit'),
                 onPressed: _submitting ? null : _submit,
                 child: _submitting
