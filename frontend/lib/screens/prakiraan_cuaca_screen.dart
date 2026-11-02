@@ -66,8 +66,8 @@ class _PrakiraanCuacaScreenState extends State<PrakiraanCuacaScreen> {
       if (!mounted) return;
       setState(() {
         _result = result;
-        _selectedDay = _dayKey(result.slots.first.localDateTime);
-        _selectedSlot = _slotsForDay(result.slots, _selectedDay!).first;
+        _selectedDay = _initialDay(result);
+        _selectedSlot = _slotsForDay(result.slots, _selectedDay!).firstOrNull;
       });
     } on WeatherApiException catch (error) {
       if (mounted) {
@@ -88,32 +88,49 @@ class _PrakiraanCuacaScreenState extends State<PrakiraanCuacaScreen> {
     }
   }
 
+  static DateTime _wibToday() {
+    final now = DateTime.now().toUtc().add(const Duration(hours: 7));
+    return DateTime(now.year, now.month, now.day);
+  }
+
   static DateTime _dayKey(DateTime value) =>
       DateTime(value.year, value.month, value.day);
   static List<WeatherForecastSlot> _slotsForDay(
     List<WeatherForecastSlot> slots,
     DateTime day,
   ) => slots.where((slot) => _dayKey(slot.localDateTime) == day).toList();
-  List<DateTime> get _days =>
-      (_result?.slots
-                .map((slot) => _dayKey(slot.localDateTime))
-                .toSet()
-                .toList() ??
-            [])
-        ..sort();
+  List<DateTime> get _days {
+    final today = _wibToday();
+    return List<DateTime>.generate(
+      7,
+      (index) => today.add(Duration(days: index)),
+    );
+  }
+
+  DateTime _initialDay(WeatherForecastResponse result) {
+    return result.slots.isEmpty
+        ? _wibToday()
+        : _dayKey(result.slots.first.localDateTime);
+  }
+
+  WeatherForecastSlot? _representativeSlot(
+    WeatherForecastResponse result,
+    DateTime day,
+  ) {
+    final slots = _slotsForDay(result.slots, day);
+    if (slots.isEmpty) return null;
+    return slots.reduce(
+      (a, b) =>
+          (a.localDateTime.hour - 12).abs() <= (b.localDateTime.hour - 12).abs()
+          ? a
+          : b,
+    );
+  }
 
   Future<void> _selectDay(DateTime day) async {
-    final slots = _slotsForDay(_result!.slots, day);
-    if (slots.isEmpty) return;
     setState(() {
       _selectedDay = day;
-      _selectedSlot = slots.reduce(
-        (a, b) =>
-            (a.localDateTime.hour - 12).abs() <=
-                (b.localDateTime.hour - 12).abs()
-            ? a
-            : b,
-      );
+      _selectedSlot = _representativeSlot(_result!, day);
     });
   }
 
@@ -142,8 +159,8 @@ class _PrakiraanCuacaScreenState extends State<PrakiraanCuacaScreen> {
       setState(() {
         _village = location;
         _result = result;
-        _selectedDay = _dayKey(result.slots.first.localDateTime);
-        _selectedSlot = _slotsForDay(result.slots, _selectedDay!).first;
+        _selectedDay = _initialDay(result);
+        _selectedSlot = _slotsForDay(result.slots, _selectedDay!).firstOrNull;
       });
     } on WeatherApiException catch (error) {
       if (mounted) {
@@ -258,7 +275,7 @@ class _PrakiraanCuacaScreenState extends State<PrakiraanCuacaScreen> {
                     ),
                   ),
                 )
-              else if (result == null || slot == null || result.slots.isEmpty)
+              else if (result == null)
                 const Card(
                   key: Key('forecast-empty'),
                   child: Padding(
@@ -274,40 +291,58 @@ class _PrakiraanCuacaScreenState extends State<PrakiraanCuacaScreen> {
                     style: const TextStyle(color: Colors.deepOrange),
                   ),
                 SizedBox(
-                  height: 170,
+                  height: 190,
                   child: ListView(
+                    key: const Key('forecast-week-list'),
                     scrollDirection: Axis.horizontal,
                     children: [for (final day in _days) _dayCard(day)],
                   ),
                 ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 92,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      for (final item in _slotsForDay(
-                        result.slots,
-                        _selectedDay!,
-                      ))
-                        _timeCard(item),
-                    ],
+                if (slot == null)
+                  Card(
+                    key: const Key('forecast-selected-day-empty'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        'Belum tersedia untuk ${_dateLabel(_selectedDay ?? _wibToday())}.',
+                      ),
+                    ),
+                  )
+                else ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 92,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        for (final item in _slotsForDay(
+                          result.slots,
+                          _selectedDay!,
+                        ))
+                          _timeCard(item),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 18),
-                _mainCard(result, slot),
-                const SizedBox(height: 10),
-                Text(
-                  'Diterbitkan BMKG: ${_formatTime(result.sourcePublishedAt)} UTC · diperbarui ${_formatWibTime(result.fetchedAt)} WIB',
-                  style: const TextStyle(
-                    color: AppTheme.textSecondary,
-                    fontSize: 12,
+                  const SizedBox(height: 18),
+                  _mainCard(result, slot),
+                  const SizedBox(height: 10),
+                  Text(
+                    slot.source == 'BMKG'
+                        ? 'Diterbitkan BMKG: ${_formatTime(result.sourcePublishedAt)} UTC · diperbarui ${_formatWibTime(result.fetchedAt)} WIB'
+                        : 'Prakiraan Open-Meteo · diperbarui ${_formatWibTime(result.fetchedAt)} WIB',
+                    style: const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 12,
+                    ),
                   ),
-                ),
-                const Text(
-                  'Sumber prakiraan: BMKG',
-                  style: TextStyle(color: AppTheme.textSecondary, fontSize: 12),
-                ),
+                  Text(
+                    'Sumber prakiraan: ${slot.source}',
+                    style: const TextStyle(
+                      color: AppTheme.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -475,8 +510,42 @@ class _PrakiraanCuacaScreenState extends State<PrakiraanCuacaScreen> {
 
   Widget _dayCard(DateTime day) {
     final slots = _slotsForDay(_result!.slots, day);
+    if (slots.isEmpty) {
+      final selected = day == _selectedDay;
+      return InkWell(
+        key: Key('weather-day-${day.toIso8601String()}'),
+        onTap: () => _selectDay(day),
+        child: Container(
+          width: 160,
+          margin: const EdgeInsets.only(right: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFFB5D2F2) : Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: AppTheme.primary),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.cloud_outlined, size: 54, color: Colors.grey),
+              Text(
+                _dateLabel(day),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const Text('Belum tersedia'),
+            ],
+          ),
+        ),
+      );
+    }
     final temps = slots
-        .map((slot) => slot.temperatureCelsius)
+        .expand(
+          (slot) => [
+            slot.temperatureMinCelsius ?? slot.temperatureCelsius,
+            slot.temperatureMaxCelsius ?? slot.temperatureCelsius,
+          ],
+        )
         .whereType<num>()
         .toList();
     final summarySlot = slots.reduce(
@@ -514,6 +583,7 @@ class _PrakiraanCuacaScreenState extends State<PrakiraanCuacaScreen> {
             Text(
               '${temps.isEmpty ? '–' : temps.reduce((a, b) => a < b ? a : b).round()}° – ${temps.isEmpty ? '–' : temps.reduce((a, b) => a > b ? a : b).round()}°C',
             ),
+            Text(summarySlot.source, style: const TextStyle(fontSize: 10)),
             Text(
               'Perkiraan ${_formatTime(summarySlot.localDateTime)} WIB',
               textAlign: TextAlign.center,
@@ -613,9 +683,7 @@ class _PrakiraanCuacaScreenState extends State<PrakiraanCuacaScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    slot.temperatureCelsius == null
-                        ? '– °C'
-                        : '${slot.temperatureCelsius}° C',
+                    _temperatureLabel(slot),
                     key: const Key('forecast-temperature'),
                     style: const TextStyle(
                       color: Colors.white,
@@ -631,6 +699,10 @@ class _PrakiraanCuacaScreenState extends State<PrakiraanCuacaScreen> {
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
                     ),
+                  ),
+                  Text(
+                    'Sumber: ${slot.source}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
                   ),
                 ],
               ),
@@ -671,6 +743,17 @@ class _PrakiraanCuacaScreenState extends State<PrakiraanCuacaScreen> {
     '$label: ${value?.toString() ?? '–'}$unit',
     style: const TextStyle(color: Colors.white),
   );
+  String _temperatureLabel(WeatherForecastSlot slot) {
+    final min = slot.temperatureMinCelsius;
+    final max = slot.temperatureMaxCelsius;
+    if (min != null && max != null) {
+      return '${min.round()}° – ${max.round()}° C';
+    }
+    return slot.temperatureCelsius == null
+        ? '– °C'
+        : '${slot.temperatureCelsius}° C';
+  }
+
   static String _two(int value) => value.toString().padLeft(2, '0');
   static String _formatTime(DateTime value) =>
       '${_two(value.hour)}:${_two(value.minute)}';

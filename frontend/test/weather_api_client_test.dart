@@ -42,6 +42,22 @@ void main() {
     expect(slot.description, 'Hujan Ringan');
   });
 
+  test('model membaca sumber dan ringkasan suhu Open-Meteo tanpa mengubah kode cuaca BMKG', () {
+    final slot = WeatherForecastSlot.fromJson({
+      'local_datetime': '2026-11-04T12:00:00+07:00',
+      'weather': 61,
+      'weather_desc': 'Hujan ringan',
+      'temperature_min': 22,
+      'temperature_max': 30,
+      'source': 'Open-Meteo',
+    });
+    expect(slot.source, 'Open-Meteo');
+    expect(slot.temperatureMinCelsius, 22);
+    expect(slot.temperatureMaxCelsius, 30);
+    expect(slot.temperatureCelsius, isNull);
+    expect(slot.condition, WeatherCondition.lightRain);
+  });
+
   test(
     'client meminta hierarki dan prakiraan melalui backend yang sama',
     () async {

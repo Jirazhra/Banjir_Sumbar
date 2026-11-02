@@ -287,6 +287,19 @@ class _AdminHomeScreenState extends State<AdminHomeScreen> {
         bottom: !_loading && _profile != null
             ? const TabBar(
                 isScrollable: true,
+                labelColor: Colors.white,
+                unselectedLabelColor: Color(0xFFD7E9FF),
+                indicatorColor: Colors.white,
+                indicatorWeight: 3,
+                dividerColor: Colors.transparent,
+                labelStyle: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+                unselectedLabelStyle: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
                 tabs: [
                   Tab(key: Key('admin-tab-reports'), text: 'Laporan'),
                   Tab(key: Key('admin-tab-stations'), text: 'Kelola Pos'),

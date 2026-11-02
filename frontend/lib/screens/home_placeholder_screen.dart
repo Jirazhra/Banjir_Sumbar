@@ -1,10 +1,10 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/important_contact.dart';
 import '../models/weather_forecast.dart';
 import '../models/news_article.dart';
-import '../models/admin_monitoring_station.dart';
 import '../models/evacuation_location.dart';
 import '../services/news_api_client.dart';
 import '../services/alert_api_client.dart';
@@ -15,15 +15,19 @@ import '../theme/app_theme.dart';
 import '../services/settings_navigation.dart';
 import '../services/app_preferences_repository.dart';
 import '../services/weather_api_client.dart';
-import '../utils/time_greeting.dart';
+import '../widgets/app_bottom_navigation_bar.dart';
 import '../widgets/important_contact_tile.dart';
 import 'curah_hujan_screen.dart';
 import 'donation_screen.dart';
 import 'prakiraan_cuaca_screen.dart';
 import 'peta_stasiun_screen.dart';
-import 'alerts_screen.dart';
+import 'status_siaga_screen.dart';
 import 'titik_evakuasi_screen.dart';
-import 'detail_pos_screen.dart';
+import '../models/sitaba_station.dart';
+import '../services/sitaba_station_api_client.dart';
+import '../utils/sitaba_demo_data.dart';
+import '../utils/sitaba_station_presentation.dart';
+import 'sitaba_detail_pos_screen.dart';
 import 'news_list_screen.dart';
 
 class HomePlaceholderScreen extends StatelessWidget {
@@ -48,15 +52,8 @@ class HomePlaceholderScreen extends StatelessWidget {
   void _openForecast(BuildContext context) => Navigator.of(
     context,
   ).push(MaterialPageRoute<void>(builder: (_) => const PrakiraanCuacaScreen()));
-  void _openWarningStatus(BuildContext context) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => AlertsScreen(
-        apiClient: alertApiClient ?? AlertApiClient(),
-        stationApiClient:
-            monitoringStationApiClient ?? MonitoringStationApiClient(),
-      ),
-    ),
-  );
+  void _openWarningStatus(BuildContext context) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => const StatusSiagaScreen()));
   void _openEvacuation(
     BuildContext context, {
     EvacuationLocationApiClient? apiClient,
@@ -86,7 +83,7 @@ class HomePlaceholderScreen extends StatelessWidget {
     appBar: AppBar(
       leading: IconButton(
         key: const Key('home-alerts'),
-        tooltip: 'Informasi peringatan',
+        tooltip: 'Status Siaga Pos',
         icon: const Icon(Icons.warning_amber_rounded),
         onPressed: () => _openWarningStatus(context),
       ),
@@ -113,15 +110,6 @@ class HomePlaceholderScreen extends StatelessWidget {
           key: const Key('home-page-scroll'),
           padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
           children: [
-            Text(
-              greetingForWib(DateTime.now()),
-              key: const Key('home-greeting'),
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 12),
             _WeatherCard(
               apiClient: weatherApiClient,
               onMap: () => _openStationMap(context),
@@ -129,10 +117,7 @@ class HomePlaceholderScreen extends StatelessWidget {
               onEmergency: () => _showEmergencyContacts(context),
             ),
             const SizedBox(height: 16),
-            _StatusCard(
-              apiClient:
-                  monitoringStationApiClient ?? MonitoringStationApiClient(),
-            ),
+            const _StatusCard(),
             const SizedBox(height: 14),
             _EvacuationSummary(
               apiClient: evacuationLocationApiClient,
@@ -185,36 +170,14 @@ class HomePlaceholderScreen extends StatelessWidget {
         ),
       ),
     ),
-    bottomNavigationBar: BottomNavigationBar(
+    bottomNavigationBar: AppBottomNavigationBar(
       key: const Key('home-navigation'),
       currentIndex: 0,
-      type: BottomNavigationBarType.fixed,
-      selectedItemColor: AppTheme.primary,
-      unselectedItemColor: AppTheme.textPrimary,
       onTap: (index) {
         if (index == 1) _openRainfall(context);
         if (index == 2) _openDonation(context);
         if (index == 3) _openReports(context);
       },
-      items: const [
-        BottomNavigationBarItem(
-          icon: Icon(Icons.home_outlined),
-          activeIcon: Icon(Icons.home),
-          label: 'Beranda',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.water_drop_outlined),
-          label: 'Curah hujan',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.volunteer_activism_outlined),
-          label: 'Donasi',
-        ),
-        BottomNavigationBarItem(
-          icon: Icon(Icons.assignment_outlined),
-          label: 'Laporan',
-        ),
-      ],
     ),
   );
 
@@ -330,9 +293,14 @@ class _WeatherCardState extends State<_WeatherCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      slot?.temperatureCelsius == null
-                          ? '? ?C'
-                          : '${slot!.temperatureCelsius}? C',
+                      slot == null
+                          ? '--\u00B0C'
+                          : slot.temperatureMinCelsius != null &&
+                                slot.temperatureMaxCelsius != null
+                          ? '${slot.temperatureMinCelsius!.round()}\u00B0–${slot.temperatureMaxCelsius!.round()}\u00B0C'
+                          : slot.temperatureCelsius == null
+                          ? '--\u00B0C'
+                          : '${slot.temperatureCelsius}\u00B0C',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 34,
@@ -356,7 +324,7 @@ class _WeatherCardState extends State<_WeatherCard> {
                       ),
                     if (slot != null)
                       Text(
-                        'Berlaku ${slot.localDateTime.hour.toString().padLeft(2, '0')}:${slot.localDateTime.minute.toString().padLeft(2, '0')} WIB \u00B7 BMKG',
+                        'Berlaku ${slot.localDateTime.hour.toString().padLeft(2, '0')}:${slot.localDateTime.minute.toString().padLeft(2, '0')} WIB \u00B7 ${slot.source}',
                         style: const TextStyle(
                           color: Colors.white70,
                           fontSize: 11,
@@ -440,115 +408,80 @@ class _WeatherAction extends StatelessWidget {
 }
 
 class _StatusCard extends StatefulWidget {
-  const _StatusCard({required this.apiClient});
-  final MonitoringStationApiClient apiClient;
+  const _StatusCard();
 
   @override
   State<_StatusCard> createState() => _StatusCardState();
 }
 
 class _StatusCardState extends State<_StatusCard> {
-  List<AdminMonitoringStation> _stations = const [];
-  bool _loading = false;
+  final SitabaStationApiClient _api = SitabaStationApiClient();
+  SitabaStationsResponse? _response;
+  bool _loading = true;
   String? _error;
-  String _selectionKey = '';
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final ids =
-        AppPreferencesScope.maybeOf(context)?.value.monitoredStationIds ??
-        const <String>[];
-    final key = ids.join('|');
-    if (key != _selectionKey) {
-      _selectionKey = key;
-      if (ids.isNotEmpty) {
-        _load();
-      } else {
-        _stations = const [];
-        _error = null;
-        _loading = false;
-      }
-    }
+  void initState() {
+    super.initState();
+    _load();
   }
 
   Future<void> _load() async {
-    final key = _selectionKey;
     setState(() {
       _loading = true;
       _error = null;
-      _stations = const [];
     });
     try {
-      final stations = await widget.apiClient.fetchStations();
-      if (!mounted || key != _selectionKey) return;
-      final ids = key.split('|').where((id) => id.isNotEmpty).toSet();
+      final response = await _api.fetchStations();
+      if (!mounted) return;
       setState(() {
-        _stations = stations
-            .where(
-              (station) =>
-                  ids.contains(station.id) && station.supportsWaterLevel,
-            )
-            .toList();
+        _response = response;
         _loading = false;
       });
-    } on Object catch (error) {
-      if (mounted && key == _selectionKey) {
-        setState(() {
-          _error = error.toString();
-          _loading = false;
-        });
-      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error =
+            'Data pos SITABA belum berhasil dimuat. Ketuk untuk mencoba lagi.';
+      });
     }
   }
 
-  AdminMonitoringStation? get _summaryStation {
-    if (_stations.isEmpty) return null;
-    final rows = [..._stations]
-      ..sort((a, b) {
-        final rank = _statusRank(b.status).compareTo(_statusRank(a.status));
-        if (rank != 0) return rank;
-        final level = (b.waterLevel?.value ?? -1).compareTo(
-          a.waterLevel?.value ?? -1,
-        );
-        if (level != 0) return level;
-        return '${a.area} ${a.name}'.compareTo('${b.area} ${b.name}');
-      });
-    return rows.first;
+  SitabaStation? get _selectedStation {
+    final stations = _response?.stations ?? const <SitabaStation>[];
+    if (stations.isEmpty) return null;
+    // Lokasi awal untuk demo; bukan hasil deteksi GPS pengguna.
+    for (final station in stations) {
+      if (station.name.toLowerCase().contains('kuranji')) return station;
+    }
+    return stations.first;
+  }
+
+  void _openDetail(SitabaStation station) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SitabaDetailPosScreen(
+          station: station,
+          cacheStale: _response?.cacheStale ?? false,
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final preferences = AppPreferencesScope.maybeOf(context)?.value;
-    final hasSelection = preferences?.monitoredStationIds.isNotEmpty ?? false;
-    final station = _summaryStation;
-    final subtitle = !hasSelection
-        ? 'Pilih pos yang dipantau di Pengaturan'
-        : _loading
-        ? 'Memuat data pos…'
+    final station = _selectedStation;
+    final demo = station == null ? null : sitabaDemoFor(station);
+    final subtitle = _loading
+        ? 'Memuat pos pemantauan…'
         : _error != null
         ? _error!
         : station == null
-        ? 'Pos yang dipantau belum tersedia'
-        : '${station.area} • ${station.name} · ${_homeStatusLabel(station.status)}${station.waterLevel == null ? '' : ' · ${station.waterLevel!.value} cm'}';
-    final onTap = station != null
-        ? () => Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(
-              builder: (_) => LiveDetailPosScreen(
-                stationId: station.id,
-                initialStation: station,
-                apiClient: widget.apiClient,
-              ),
-            ),
-          )
-        : !hasSelection
-        ? () => SettingsNavigation.open(
-            context,
-            monitoringStationApiClient: widget.apiClient,
-          )
-        : _error != null
-        ? _load
-        : null;
+        ? 'Belum ada pos SITABA tersedia. Ketuk untuk memuat ulang.'
+        : '${sitabaDisplayName(station.name)} · ${demo?.area ?? station.manager}'
+              '${demo == null ? '' : ' · ${demo.cm} cm (${demo.trend}, simulasi)'}';
+
     return Card(
       color: const Color(0xFFF7C7C4),
       shape: RoundedRectangleBorder(
@@ -557,7 +490,11 @@ class _StatusCardState extends State<_StatusCard> {
       ),
       child: ListTile(
         key: const Key('open-warning-status'),
-        onTap: onTap,
+        onTap: station != null
+            ? () => _openDetail(station)
+            : _loading
+            ? null
+            : _load,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 18,
           vertical: 12,
@@ -735,22 +672,6 @@ class _EvacuationSummaryState extends State<_EvacuationSummary> {
   }
 }
 
-int _statusRank(String? status) => switch (status) {
-  'bahaya' => 4,
-  'siaga' => 3,
-  'waspada' => 2,
-  'normal' => 1,
-  _ => 0,
-};
-
-String _homeStatusLabel(String? status) => switch (status) {
-  'bahaya' => 'Bahaya',
-  'siaga' => 'Siaga',
-  'waspada' => 'Waspada',
-  'normal' => 'Normal',
-  _ => 'Status belum tersedia',
-};
-
 String _distanceLabel(double meters) => meters < 1000
     ? '${meters.round()} m'
     : '${(meters / 1000).toStringAsFixed(1)} km';
@@ -857,29 +778,33 @@ class _ForecastStripState extends State<_ForecastStrip> {
       );
     }
     final nowWib = DateTime.now().toUtc().add(const Duration(hours: 7));
-    final days =
-        weather.slots
-            .where((slot) => slot.localDateTime.isAfter(nowWib))
-            .map(
-              (slot) => DateTime(
-                slot.localDateTime.year,
-                slot.localDateTime.month,
-                slot.localDateTime.day,
-              ),
-            )
-            .toSet()
-            .toList()
-          ..sort();
+
+    final today = DateTime(nowWib.year, nowWib.month, nowWib.day);
+
+    final days = List<DateTime>.generate(
+      6,
+      (index) => today.add(Duration(days: index)),
+    );
+
     return SizedBox(
       key: const Key('home-forecast-strip'),
       height: 154,
-      child: ListView(
-        key: const Key('home-forecast-list'),
-        scrollDirection: Axis.horizontal,
-        children: [
-          for (var i = 0; i < days.length; i++)
-            _buildDayCard(days[i], i, widget.onTap),
-        ],
+      child: ScrollConfiguration(
+        behavior: const MaterialScrollBehavior().copyWith(
+          dragDevices: {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.trackpad,
+          },
+        ),
+        child: ListView(
+          key: const Key('home-forecast-list'),
+          scrollDirection: Axis.horizontal,
+          children: [
+            for (var i = 0; i < days.length; i++)
+              _buildDayCard(days[i], i, widget.onTap),
+          ],
+        ),
       ),
     );
   }
@@ -893,7 +818,31 @@ class _ForecastStripState extends State<_ForecastStrip> {
               slot.localDateTime.day == day.day,
         )
         .toList();
-    if (slots.isEmpty) return const SizedBox.shrink();
+    if (slots.isEmpty) {
+      return Card(
+        color: const Color(0xFFE1EAF3),
+        margin: const EdgeInsets.only(right: 10),
+        child: SizedBox(
+          width: 116,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              Text(_forecastWeekday(day.weekday)),
+              const Icon(Icons.cloud_outlined, size: 36, color: Colors.grey),
+              const Text(
+                'Belum tersedia',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12),
+              ),
+              const Text(
+                'Sumber belum tersedia',
+                style: TextStyle(fontSize: 10),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final representative = slots.reduce(
       (a, b) =>
           (a.localDateTime.hour - 12).abs() <= (b.localDateTime.hour - 12).abs()
@@ -901,13 +850,20 @@ class _ForecastStripState extends State<_ForecastStrip> {
           : b,
     );
     final temps = slots
-        .map((slot) => slot.temperatureCelsius)
+        .expand(
+          (slot) => [
+            slot.temperatureMinCelsius ?? slot.temperatureCelsius,
+            slot.temperatureMaxCelsius ?? slot.temperatureCelsius,
+          ],
+        )
         .whereType<num>()
         .toList();
+    final source = representative.source;
     final dateLabel = _forecastWeekday(day.weekday);
     final range = temps.isEmpty
-        ? '?'
-        : '${temps.reduce((a, b) => a < b ? a : b).round()}? ? ${temps.reduce((a, b) => a > b ? a : b).round()}?C';
+        ? '--\u00B0C'
+        : '${temps.reduce((a, b) => a < b ? a : b).round()}\u00B0'
+              ' - ${temps.reduce((a, b) => a > b ? a : b).round()}\u00B0C';
     return InkWell(
       key: Key('home-forecast-card-$index'),
       onTap: onTap,
@@ -925,8 +881,8 @@ class _ForecastStripState extends State<_ForecastStrip> {
                 width: 36,
                 height: 36,
               ),
-              Text(range, style: const TextStyle(fontSize: 12)),
-              const Text('Prakiraan BMKG', style: TextStyle(fontSize: 10)),
+              Text(range, style: const TextStyle(fontSize: 16)),
+              Text(source, style: const TextStyle(fontSize: 13)),
             ],
           ),
         ),

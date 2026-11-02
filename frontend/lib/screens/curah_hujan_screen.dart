@@ -1,90 +1,134 @@
 import 'package:flutter/material.dart';
 
-import '../models/admin_monitoring_station.dart';
+import '../models/sitaba_station.dart';
 import '../services/monitoring_station_api_client.dart';
 import '../services/settings_navigation.dart';
+import '../services/sitaba_station_api_client.dart';
 import '../theme/app_theme.dart';
-import 'detail_pos_screen.dart';
+import '../utils/sitaba_demo_data.dart';
+import '../utils/sitaba_station_presentation.dart';
+import '../widgets/app_bottom_navigation_bar.dart';
+import 'donation_screen.dart';
+import 'sitaba_detail_pos_screen.dart';
+
+enum _RainView { today, extreme }
 
 class CurahHujanScreen extends StatefulWidget {
-  const CurahHujanScreen({super.key, this.apiClient});
+  const CurahHujanScreen({super.key, this.sitabaClient, this.apiClient});
 
+  final SitabaStationApiClient? sitabaClient;
+
+  // Compatibility with existing tests/call sites using the old constructor.
+  // The new rainfall demo reads SITABA stations instead.
   final MonitoringStationApiClient? apiClient;
 
   @override
   State<CurahHujanScreen> createState() => _CurahHujanScreenState();
 }
 
-enum _RainfallTypeFilter { all, arr, combined }
-
 class _CurahHujanScreenState extends State<CurahHujanScreen> {
-  late final MonitoringStationApiClient _apiClient =
-      widget.apiClient ?? MonitoringStationApiClient();
-  final _searchController = TextEditingController();
-  List<AdminMonitoringStation> _stations = const [];
-  String _query = '';
-  String _city = 'Semua wilayah';
-  _RainfallTypeFilter _typeFilter = _RainfallTypeFilter.all;
+  late final SitabaStationApiClient _client =
+      widget.sitabaClient ?? SitabaStationApiClient();
+  final TextEditingController _searchController = TextEditingController();
+
+  SitabaStationsResponse? _response;
+  String _search = '';
+  String _area = 'Semua kota';
+  _RainView _view = _RainView.today;
   String? _error;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _loadStations();
+    _load();
   }
 
-  Future<void> _loadStations() async {
+  Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final stations = await _apiClient.fetchStations();
+      final response = await _client.fetchStations();
       if (!mounted) return;
       setState(() {
-        _stations = stations
-            .where((station) => station.supportsRainfall)
-            .toList();
+        _response = response;
         _loading = false;
       });
-    } on MonitoringStationApiException catch (error) {
+    } on SitabaStationApiException catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = error.message;
+        _error = e.message;
         _loading = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'Daftar pos gagal dimuat. Periksa koneksi lalu coba lagi.';
+        _error = 'Data lokasi belum dapat dimuat.';
         _loading = false;
       });
     }
   }
 
-  List<String> get _areas => [
-    'Semua wilayah',
-    ..._stations.map((station) => station.area).toSet(),
-  ];
+  // Skenario simulasi curah hujan terakumulasi 24 jam (cm),
+  // bukan pengukuran resmi dan bukan tinggi muka air.
+  // Identitas pos diambil dari SITABA; nilai ditetapkan secara eksplisit
+  // agar konsisten, bukan diacak atau diturunkan dari hash nama.
+  double _rainfallCm(SitabaStation station) {
+    final name = sitabaDisplayName(station.name).toLowerCase();
+    if (name.contains('kuranji')) return 3.2;
+    if (name.contains('bungus')) return 2.8;
+    if (name.contains('anai')) return 2.4;
+    if (name.contains('antokan')) return 1.9;
+    if (name.contains('mangor')) return 1.5;
+    if (name.contains('bangko')) return 1.1;
+    // Pos lain belum memiliki skenario simulasi yang disepakati.
+    return 0;
+  }
 
-  List<AdminMonitoringStation> get _visibleStations {
-    final query = _query.trim().toLowerCase();
-    final stations = _stations.where((station) {
-      final location = '${station.area} ${station.streetName ?? ''}';
-      final matchesArea = _city == 'Semua wilayah' || station.area == _city;
+  List<SitabaStation> get _all => _response?.stations ?? <SitabaStation>[];
+
+  String _stationArea(SitabaStation station) =>
+      sitabaDemoFor(station)?.area ?? station.manager;
+
+  List<String> get _areas {
+    final areas = _all.map(_stationArea).toSet().toList()..sort();
+    return ['Semua kota', ...areas];
+  }
+
+  List<SitabaStation> get _visible {
+    final query = _search.trim().toLowerCase();
+    final rows = _all.where((station) {
+      final area = _stationArea(station);
+      final matchesArea = _area == 'Semua kota' || area == _area;
       final matchesSearch =
           query.isEmpty ||
-          '${station.name} $location'.toLowerCase().contains(query);
-      final matchesType = switch (_typeFilter) {
-        _RainfallTypeFilter.all => station.supportsRainfall,
-        _RainfallTypeFilter.arr => station.stationType == 'arr',
-        _RainfallTypeFilter.combined => station.stationType == 'awlr_arr',
-      };
-      return matchesArea && matchesSearch && matchesType;
+          '${sitabaDisplayName(station.name)} $area'.toLowerCase().contains(
+            query,
+          );
+      final matchesView =
+          _view == _RainView.today || _rainfallCm(station) >= 1.5;
+      return matchesArea && matchesSearch && matchesView;
     }).toList();
-    stations.sort((a, b) => a.name.compareTo(b.name));
-    return stations;
+    rows.sort((a, b) {
+      final rainCompare = _rainfallCm(b).compareTo(_rainfallCm(a));
+      return rainCompare != 0
+          ? rainCompare
+          : sitabaDisplayName(a.name).compareTo(sitabaDisplayName(b.name));
+    });
+    return rows;
+  }
+
+  void _openDetail(SitabaStation station) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SitabaDetailPosScreen(
+          station: station,
+          cacheStale: _response?.cacheStale ?? false,
+        ),
+      ),
+    );
   }
 
   @override
@@ -95,13 +139,13 @@ class _CurahHujanScreenState extends State<CurahHujanScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final records = _visibleStations;
+    final rows = _visible;
     return Scaffold(
+      backgroundColor: const Color(0xFFF1F6FC),
       appBar: AppBar(
         leading: IconButton(
-          key: const Key('rainfall-back'),
-          tooltip: 'Kembali ke beranda',
-          icon: const Icon(Icons.arrow_back),
+          tooltip: 'Kembali',
+          icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: const Text('Curah Hujan'),
@@ -110,271 +154,250 @@ class _CurahHujanScreenState extends State<CurahHujanScreen> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
-            key: const Key('rainfall-refresh'),
-            tooltip: 'Muat ulang data pos',
-            onPressed: _loading ? null : _loadStations,
-            icon: const Icon(Icons.refresh),
-          ),
-          IconButton(
-            key: const Key('rainfall-settings'),
             tooltip: 'Pengaturan',
             icon: const Icon(Icons.settings),
             onPressed: () => SettingsNavigation.open(context),
           ),
         ],
       ),
-      body: _loading
-          ? const Center(
-              child: CircularProgressIndicator(key: Key('rainfall-loading')),
-            )
-          : _error != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.cloud_off_outlined,
-                      size: 44,
-                      color: AppTheme.primary,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _tab('Hari Ini', _RainView.today, Icons.check),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _tab(
+                      'Ekstrem',
+                      _RainView.extreme,
+                      Icons.thunderstorm_outlined,
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _error!,
-                      key: const Key('rainfall-error'),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton.icon(
-                      key: const Key('rainfall-retry'),
-                      onPressed: _loadStations,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Coba lagi'),
-                    ),
-                  ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 26),
+              Text(
+                'Intensitas Curah Hujan',
+                style: Theme.of(context).textTheme.headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Intensitas pengukuran per lokasi · Sumatra Barat',
+                style: TextStyle(color: AppTheme.textSecondary),
+              ),
+              const SizedBox(height: 18),
+              TextField(
+                key: const Key('rainfall-search'),
+                controller: _searchController,
+                onChanged: (value) => setState(() => _search = value),
+                decoration: InputDecoration(
+                  hintText: 'Cari lokasi',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _search.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _search = '');
+                          },
+                        ),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
                 ),
               ),
-            )
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 840),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const Key('rainfall-city-filter'),
+                initialValue: _area,
+                decoration: const InputDecoration(
+                  labelText: 'Wilayah',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: _areas
+                    .map(
+                      (area) => DropdownMenuItem(
+                        value: area,
+                        child: Text(area, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) =>
+                    setState(() => _area = value ?? 'Semua kota'),
+              ),
+              const SizedBox(height: 18),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.all(36),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_error != null)
+                _message(_error!)
+              else ...[
+                Row(
                   children: [
-                    SegmentedButton<_RainfallTypeFilter>(
-                      key: const Key('rainfall-type-filter'),
-                      segments: const [
-                        ButtonSegment(
-                          value: _RainfallTypeFilter.all,
-                          label: Text('Semua'),
-                          icon: Icon(Icons.water_drop_outlined),
-                        ),
-                        ButtonSegment(
-                          value: _RainfallTypeFilter.arr,
-                          label: Text('ARR'),
-                        ),
-                        ButtonSegment(
-                          value: _RainfallTypeFilter.combined,
-                          label: Text('Gabungan'),
-                        ),
-                      ],
-                      selected: {_typeFilter},
-                      onSelectionChanged: (selection) =>
-                          setState(() => _typeFilter = selection.first),
+                    Expanded(
+                      child: Text(
+                        'Menampilkan ${rows.length} dari ${_all.length} lokasi',
+                        style: const TextStyle(color: AppTheme.textSecondary),
+                      ),
                     ),
-                    const SizedBox(height: 22),
-                    Text(
-                      'Curah Hujan',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 5),
                     const Text(
-                      'Pengamatan curah hujan (mm) • Sumatra Barat',
+                      'Urutan: tertinggi',
                       style: TextStyle(color: AppTheme.textSecondary),
                     ),
-                    const SizedBox(height: 18),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final search = TextField(
-                          key: const Key('rainfall-search'),
-                          controller: _searchController,
-                          decoration: const InputDecoration(
-                            prefixIcon: Icon(Icons.search),
-                            hintText: 'Cari pos atau lokasi',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          onChanged: (value) => setState(() => _query = value),
-                        );
-                        final dropdown = DropdownButtonFormField<String>(
-                          key: const Key('rainfall-city-filter'),
-                          initialValue: _city,
-                          decoration: const InputDecoration(
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                            labelText: 'Wilayah',
-                          ),
-                          items: _areas
-                              .map(
-                                (area) => DropdownMenuItem(
-                                  value: area,
-                                  child: Text(
-                                    area,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (value) =>
-                              setState(() => _city = value ?? 'Semua wilayah'),
-                        );
-                        if (constraints.maxWidth < 560) {
-                          return Column(
-                            children: [
-                              search,
-                              const SizedBox(height: 10),
-                              dropdown,
-                            ],
-                          );
-                        }
-                        return Row(
-                          children: [
-                            Expanded(flex: 3, child: search),
-                            const SizedBox(width: 12),
-                            Expanded(flex: 2, child: dropdown),
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Menampilkan ${records.length} dari ${_stations.length} lokasi',
-                            key: const Key('rainfall-count'),
-                            style: const TextStyle(
-                              color: AppTheme.textSecondary,
-                            ),
-                          ),
-                        ),
-                        const Text(
-                          'Urutan: nama pos A–Z',
-                          style: TextStyle(color: AppTheme.textSecondary),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    if (records.isEmpty)
-                      Card(
-                        key: const Key('rainfall-empty-state'),
-                        child: Padding(
-                          padding: const EdgeInsets.all(22),
-                          child: Column(
-                            children: [
-                              Text(
-                                _stations.isEmpty
-                                    ? 'Belum ada pos pengamatan hujan yang tersedia.'
-                                    : 'Tidak ada pos yang cocok dengan pencarian atau filter ini.',
-                              ),
-                              const SizedBox(height: 10),
-                              OutlinedButton.icon(
-                                key: const Key('rainfall-empty-refresh'),
-                                onPressed: _loadStations,
-                                icon: const Icon(Icons.refresh),
-                                label: const Text('Muat ulang'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      ...records.map(
-                        (record) => _RainfallCard(
-                          record: record,
-                          onTap: () => Navigator.of(context).push<void>(
-                            MaterialPageRoute<void>(
-                              builder: (_) => LiveDetailPosScreen(
-                                stationId: record.id,
-                                initialStation: record,
-                                apiClient: _apiClient,
-                              ),
-                            ),
-                          ),
-                        ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (rows.isEmpty)
+                  _message(
+                    _view == _RainView.extreme
+                        ? 'Tidak ada lokasi yang masuk kategori ekstrem pada data simulasi.'
+                        : 'Tidak ada lokasi yang sesuai pencarian.',
+                  )
+                else
+                  ...rows.map((station) => _rainCard(station)),
+                const SizedBox(height: 12),
+                const Text(
+                  'Data curah hujan dan kategori ekstrem adalah simulasi akademik, '
+                  'bukan pengukuran resmi SITABA. Nama pos berasal dari SITABA. '
+                  'Curah hujan berbeda dari tinggi muka air.',
+                  style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: AppBottomNavigationBar(
+        currentIndex: 1,
+        onTap: (index) {
+          if (index == 0) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          } else if (index == 2) {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const DonationScreen()),
+            );
+          } else if (index == 3) {
+            Navigator.of(context).pushNamed('/reports');
+          }
+        },
+      ),
+    );
+  }
+
+  Widget _tab(String title, _RainView view, IconData icon) {
+    final selected = _view == view;
+    return OutlinedButton.icon(
+      onPressed: () => setState(() => _view = view),
+      icon: Icon(icon, size: 18),
+      label: Text(title),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(vertical: 13),
+        backgroundColor: selected
+            ? const Color(0xFFD8E5FA)
+            : const Color(0xFFF1F6FC),
+        foregroundColor: const Color(0xFF263747),
+        side: BorderSide(color: selected ? AppTheme.primary : Colors.grey),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      ),
+    );
+  }
+
+  Widget _message(String message) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        children: [
+          Text(message, textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: _load, child: const Text('Coba lagi')),
+        ],
+      ),
+    ),
+  );
+
+  Widget _rainCard(SitabaStation station) {
+    final rainfall = _rainfallCm(station);
+    final isDry = rainfall == 0;
+    final area = _stationArea(station);
+    return Card(
+      key: Key('rainfall-card-${station.id}'),
+      margin: const EdgeInsets.only(bottom: 12),
+      color: const Color(0xFFD7E9FC),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _openDetail(station),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 24,
+                backgroundColor: Colors.white,
+                child: Icon(
+                  isDry ? Icons.cloud_outlined : Icons.water_drop,
+                  color: AppTheme.primary,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      sitabaDisplayName(station.name),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
                       ),
-                    const SizedBox(height: 10),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      area,
+                      style: const TextStyle(color: AppTheme.textSecondary),
+                    ),
                     const Text(
-                      'Periode akumulasi belum ditentukan. Nilai ditampilkan sebagai pengamatan, tanpa penjumlahan atau kategori intensitas.',
+                      'Simulasi · akumulasi 24 jam',
                       style: TextStyle(
+                        fontSize: 11,
                         color: AppTheme.textSecondary,
-                        fontSize: 12,
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
-    );
-  }
-}
-
-class _RainfallCard extends StatelessWidget {
-  const _RainfallCard({required this.record, required this.onTap});
-
-  final AdminMonitoringStation record;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final measurement = record.rainfall;
-    final street = record.streetName?.trim();
-    final location = street == null || street.isEmpty
-        ? record.area
-        : '${record.area}, $street';
-    final measuredAt = measurement == null
-        ? 'Waktu pengukuran belum tersedia'
-        : _formatWib(measurement.measuredAt);
-
-    return Card(
-      key: Key('rainfall-card-${record.id}'),
-      color: const Color(0xFFD7E9FC),
-      margin: const EdgeInsets.only(bottom: 12),
-      child: ListTile(
-        key: Key('rainfall-station-${record.id}'),
-        onTap: onTap,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-        leading: const CircleAvatar(
-          backgroundColor: Colors.white,
-          child: Icon(Icons.water_drop_outlined, color: AppTheme.primary),
-        ),
-        title: Text(
-          record.name,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: Text('$location • $measuredAt'),
-        trailing: Text(
-          measurement == null
-              ? 'Belum ada pengukuran'
-              : '${_formatNumber(measurement.value)} mm',
-          textAlign: TextAlign.end,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              const SizedBox(width: 8),
+              Text(
+                '${_formatRain(rainfall)} cm',
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(width: 3),
+              const Icon(Icons.chevron_right, size: 18),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-String _formatNumber(double value) => value == value.roundToDouble()
+String _formatRain(double value) => value == value.roundToDouble()
     ? value.toInt().toString()
     : value
           .toStringAsFixed(2)
           .replaceFirst(RegExp(r'0+$'), '')
           .replaceFirst(RegExp(r'\.$'), '');
-
-String _formatWib(DateTime instant) {
-  final value = instant.toUtc().add(const Duration(hours: 7));
-  return '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year} ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')} WIB';
-}

@@ -34,7 +34,10 @@ class WeatherForecastSlot {
     required this.localDateTime,
     required this.weatherCode,
     required this.description,
+    this.source = 'BMKG',
     this.temperatureCelsius,
+    this.temperatureMinCelsius,
+    this.temperatureMaxCelsius,
     this.humidityPercent,
     this.windSpeedKph,
     this.windDirection,
@@ -44,14 +47,19 @@ class WeatherForecastSlot {
   final DateTime localDateTime;
   final int? weatherCode;
   final String description;
+  final String source;
   final num? temperatureCelsius;
+  final num? temperatureMinCelsius;
+  final num? temperatureMaxCelsius;
   final num? humidityPercent;
   final num? windSpeedKph;
   final String? windDirection;
   final num? cloudCoverPercent;
   final String? visibilityKm;
 
-  WeatherCondition get condition => weatherConditionForCode(weatherCode);
+  WeatherCondition get condition => source == 'Open-Meteo'
+      ? weatherConditionForOpenMeteoCode(weatherCode)
+      : weatherConditionForCode(weatherCode);
 
   factory WeatherForecastSlot.fromJson(Map<String, dynamic> json) =>
       WeatherForecastSlot(
@@ -59,7 +67,10 @@ class WeatherForecastSlot {
         weatherCode: (json['weather'] as num?)?.toInt(),
         description:
             json['weather_desc'] as String? ?? 'Kondisi cuaca tidak tersedia',
+        source: json['source'] as String? ?? 'BMKG',
         temperatureCelsius: json['t'] as num?,
+        temperatureMinCelsius: json['temperature_min'] as num?,
+        temperatureMaxCelsius: json['temperature_max'] as num?,
         humidityPercent: json['hu'] as num?,
         windSpeedKph: json['ws'] as num?,
         windDirection: json['wd'] as String?,
@@ -134,6 +145,17 @@ WeatherCondition weatherConditionForCode(int? code) => switch (code) {
   3 || 4 || 5 || 45 || 48 => WeatherCondition.cloudy,
   1 || 2 => WeatherCondition.partlyCloudy,
   0 => WeatherCondition.sunny,
+  _ => WeatherCondition.unknown,
+};
+
+WeatherCondition weatherConditionForOpenMeteoCode(int? code) => switch (code) {
+  0 => WeatherCondition.sunny,
+  1 || 2 => WeatherCondition.partlyCloudy,
+  3 || 45 || 48 => WeatherCondition.cloudy,
+  51 || 53 || 55 || 56 || 57 || 61 || 80 => WeatherCondition.lightRain,
+  63 || 65 || 66 || 67 || 81 || 82 => WeatherCondition.rain,
+  71 || 73 || 75 || 77 || 85 || 86 => WeatherCondition.cloudy,
+  95 || 96 || 99 => WeatherCondition.thunderstorm,
   _ => WeatherCondition.unknown,
 };
 
