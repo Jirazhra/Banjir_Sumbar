@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
@@ -8,6 +9,7 @@ import '../services/monitoring_station_api_client.dart';
 import '../services/evacuation_location_api_client.dart';
 import 'titik_evakuasi_screen.dart';
 import 'home_placeholder_screen.dart';
+import 'home_web_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({
@@ -18,6 +20,7 @@ class OnboardingScreen extends StatefulWidget {
     this.monitoringStationApiClient,
     this.evacuationLocationApiClient,
     this.evacuationOriginProvider,
+    this.isWeb,
   });
   final NewsApiClient? newsApiClient;
   final AlertApiClient? alertApiClient;
@@ -25,6 +28,8 @@ class OnboardingScreen extends StatefulWidget {
   final MonitoringStationApiClient? monitoringStationApiClient;
   final EvacuationLocationApiClient? evacuationLocationApiClient;
   final EvacuationOriginProvider? evacuationOriginProvider;
+  @visibleForTesting
+  final bool? isWeb;
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
@@ -56,8 +61,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  WidgetBuilder _homeBuilder() =>
-      (_) => HomePlaceholderScreen(
+  WidgetBuilder _homeBuilder() {
+    if (widget.isWeb ?? kIsWeb) {
+      return (_) => HomeWebScreen(
         newsApiClient: widget.newsApiClient,
         alertApiClient: widget.alertApiClient,
         weatherApiClient: widget.weatherApiClient,
@@ -65,6 +71,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         evacuationLocationApiClient: widget.evacuationLocationApiClient,
         evacuationOriginProvider: widget.evacuationOriginProvider,
       );
+    }
+    return (_) => HomePlaceholderScreen(
+      newsApiClient: widget.newsApiClient,
+      alertApiClient: widget.alertApiClient,
+      weatherApiClient: widget.weatherApiClient,
+      monitoringStationApiClient: widget.monitoringStationApiClient,
+      evacuationLocationApiClient: widget.evacuationLocationApiClient,
+      evacuationOriginProvider: widget.evacuationOriginProvider,
+    );
+  }
 
   void _start() {
     final homeBuilder = _homeBuilder();
@@ -82,7 +98,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    if (widget.isWeb ?? kIsWeb) return _webWelcome();
+    return Scaffold(
     backgroundColor: Colors.white,
     body: PageView.builder(
       controller: _controller,
@@ -104,7 +122,180 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         },
       ),
     ),
+    );
+  }
+
+  Widget _webWelcome() => Scaffold(
+    key: const Key('welcome-web-screen'),
+    backgroundColor: const Color(0xFFF6FAFE),
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1320),
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Image.asset(
+                      'assets/images/logo-transparant.png',
+                      width: 58,
+                      height: 58,
+                      fit: BoxFit.contain,
+                      semanticLabel: 'Logo Sumatera Barat',
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Sistem Peringatan Dini Banjir',
+                            style: TextStyle(
+                              color: AppTheme.primary,
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            'Sumatera Barat',
+                            style: TextStyle(
+                              color: AppTheme.textSecondary,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Expanded(
+                  child: PageView.builder(
+                    controller: _controller,
+                    itemCount: _slides.length,
+                    onPageChanged: (value) => setState(() => _page = value),
+                    itemBuilder: (context, index) => LayoutBuilder(
+                      builder: (context, constraints) {
+                        final desktop = constraints.maxWidth >= 860;
+                        final illustration = SizedBox.expand(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(28),
+                            child: Image.asset(
+                              _slides[index].image,
+                              fit: BoxFit.contain,
+                              semanticLabel:
+                                  'Ilustrasi kesiapsiagaan banjir Sumatera Barat',
+                            ),
+                          ),
+                        );
+                        final introduction = _webWelcomeCopy(index);
+                        if (desktop) {
+                          return Row(
+                            children: [
+                              Expanded(flex: 6, child: illustration),
+                              const SizedBox(width: 36),
+                              Expanded(flex: 5, child: introduction),
+                            ],
+                          );
+                        }
+                        return Column(
+                          children: [
+                            Expanded(flex: 5, child: illustration),
+                            const SizedBox(height: 14),
+                            Expanded(flex: 5, child: introduction),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
   );
+
+  Widget _webWelcomeCopy(int index) {
+    final slide = _slides[index];
+    final last = index == _slides.length - 1;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxHeight < 360;
+        final spacing = compact ? 12.0 : 26.0;
+        return Container(
+          key: const Key('welcome-web-copy'),
+          width: double.infinity,
+          padding: EdgeInsets.all(compact ? 18 : 28),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE5F1F6),
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: const Color(0xFFB7CCDE)),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(child: _Dots(count: _slides.length, selected: _page)),
+              SizedBox(height: spacing),
+              Text(
+                slide.title,
+                style: TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: compact ? 24 : 30,
+                  height: 1.16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              SizedBox(height: compact ? 8 : 14),
+              Text(
+                slide.description,
+                style: TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: compact ? 14 : 16,
+                  height: 1.45,
+                ),
+              ),
+              SizedBox(height: compact ? 12 : 28),
+              if (last)
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton(
+                    key: const Key('welcome-web-start'),
+                    onPressed: _start,
+                    child: const Text('Mulai'),
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        key: const Key('welcome-web-skip'),
+                        onPressed: _start,
+                        child: const Text('Lewati'),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: ElevatedButton(
+                        key: const Key('welcome-web-next'),
+                        onPressed: _next,
+                        child: const Text('Lanjut'),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   Widget _onboardingPage(int index) {
     final slide = _slides[index];
