@@ -1,5 +1,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
+import 'dart:ui' as ui;
+
 import 'package:latlong2/latlong.dart';
 
 import '../models/important_contact.dart';
@@ -103,70 +106,84 @@ class HomePlaceholderScreen extends StatelessWidget {
         ),
       ],
     ),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 980),
-        child: ListView(
-          key: const Key('home-page-scroll'),
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
-          children: [
-            _WeatherCard(
-              apiClient: weatherApiClient,
-              onMap: () => _openStationMap(context),
-              onCctv: () => _openStationMap(context, openCctv: true),
-              onEmergency: () => _showEmergencyContacts(context),
-            ),
-            const SizedBox(height: 16),
-            const _StatusCard(),
-            const SizedBox(height: 14),
-            _EvacuationSummary(
-              apiClient: evacuationLocationApiClient,
-              originProvider: evacuationOriginProvider,
-              onOpenList: () => _openEvacuation(
-                context,
-                apiClient: evacuationLocationApiClient,
-                originProvider: evacuationOriginProvider,
-              ),
-              onOpenLocation: (id) => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => TitikEvakuasiScreen(
-                    initialLocationId: id,
+    body: DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFF4F9FF), Color(0xFFEAF5FF), Color(0xFFF8FBFF)],
+        ),
+      ),
+      child: CustomPaint(
+        painter: _SoftSkyWavePainter(),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 980),
+            child: ListView(
+              key: const Key('home-page-scroll'),
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
+              children: [
+                _WeatherCard(
+                  apiClient: weatherApiClient,
+                  onMap: () => _openStationMap(context),
+                  onCctv: () => _openStationMap(context, openCctv: true),
+                  onEmergency: () => _showEmergencyContacts(context),
+                ),
+                const SizedBox(height: 16),
+                const _StatusCard(),
+                const SizedBox(height: 14),
+                _EvacuationSummary(
+                  apiClient: evacuationLocationApiClient,
+                  originProvider: evacuationOriginProvider,
+                  onOpenList: () => _openEvacuation(
+                    context,
                     apiClient: evacuationLocationApiClient,
-                    originProvider:
-                        evacuationOriginProvider ??
-                        const DeviceEvacuationOriginProvider(),
+                    originProvider: evacuationOriginProvider,
+                  ),
+                  onOpenLocation: (id) => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TitikEvakuasiScreen(
+                        initialLocationId: id,
+                        apiClient: evacuationLocationApiClient,
+                        originProvider:
+                            evacuationOriginProvider ??
+                            const DeviceEvacuationOriginProvider(),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            _SectionHeading(
-              title: 'Prakiraan Cuaca',
-              onSeeAll: () => _openForecast(context),
-              seeAllKey: const Key('open-weather-forecast'),
-            ),
-            const SizedBox(height: 10),
-            _ForecastStrip(
-              onTap: () => _openForecast(context),
-              apiClient: weatherApiClient,
-            ),
-            const SizedBox(height: 24),
-            _SectionHeading(
-              title: 'Berita terkini',
-              seeAllLabel: 'Lihat Berita Lainnya',
-              seeAllKey: const Key('home-news-see-all'),
-              onSeeAll: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => NewsListScreen(
-                    apiClient: newsApiClient ?? NewsApiClient(),
+                const SizedBox(height: 24),
+                _SectionHeading(
+                  title: 'Prakiraan Cuaca',
+                  icon: Icons.cloud_outlined,
+                  onSeeAll: () => _openForecast(context),
+                  seeAllKey: const Key('open-weather-forecast'),
+                ),
+                const SizedBox(height: 10),
+                _ForecastStrip(
+                  onTap: () => _openForecast(context),
+                  apiClient: weatherApiClient,
+                ),
+                const SizedBox(height: 24),
+                _SectionHeading(
+                  title: 'Berita terkini',
+                  icon: Icons.newspaper_outlined,
+                  seeAllLabel: 'Lihat Berita Lainnya',
+                  seeAllKey: const Key('home-news-see-all'),
+                  onSeeAll: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NewsListScreen(
+                        apiClient: newsApiClient ?? NewsApiClient(),
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 10),
+                _NewsStrip(apiClient: newsApiClient ?? NewsApiClient()),
+                const SizedBox(height: 18),
+              ],
             ),
-            const SizedBox(height: 10),
-            _NewsStrip(apiClient: newsApiClient ?? NewsApiClient()),
-            const SizedBox(height: 18),
-          ],
+          ),
         ),
       ),
     ),
@@ -204,15 +221,43 @@ class _WeatherCard extends StatefulWidget {
   State<_WeatherCard> createState() => _WeatherCardState();
 }
 
-class _WeatherCardState extends State<_WeatherCard> {
+class _WeatherCardState extends State<_WeatherCard>
+    with SingleTickerProviderStateMixin {
   late final WeatherApiClient _api = widget.apiClient ?? WeatherApiClient();
+  late final AnimationController _cloudMotion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2600),
+  );
+  bool _cloudMotionStarted = false;
   WeatherForecastResponse? _weather;
   String? _error;
   String? _loadedCode;
 
   @override
+  void initState() {
+    super.initState();
+    _cloudMotion.addStatusListener(_handleCloudMotionStatus);
+  }
+
+  void _handleCloudMotionStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed &&
+        mounted &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _cloudMotion.reverse();
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _cloudMotion
+        ..stop()
+        ..value = 0;
+    } else if (!_cloudMotionStarted) {
+      _cloudMotionStarted = true;
+      _cloudMotion.forward(from: 0);
+    }
     final code =
         AppPreferencesScope.maybeOf(context)?.value.weatherLocationCode ??
         '13.71.01.1001';
@@ -220,6 +265,13 @@ class _WeatherCardState extends State<_WeatherCard> {
       _loadedCode = code;
       _load(code);
     }
+  }
+
+  @override
+  void dispose() {
+    _cloudMotion.removeStatusListener(_handleCloudMotionStatus);
+    _cloudMotion.dispose();
+    super.dispose();
   }
 
   Future<void> _load(String code) async {
@@ -249,15 +301,19 @@ class _WeatherCardState extends State<_WeatherCard> {
         .where((item) => item.localDateTime.isAfter(nowWib))
         .firstOrNull;
     return Container(
-      padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
-        color: const Color(0xFF2184E6),
-        borderRadius: BorderRadius.circular(30),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF159BEA), Color(0xFF0870CC), Color(0xFF0755A8)],
+        ),
+        borderRadius: BorderRadius.circular(28),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 6,
-            offset: Offset(0, 3),
+            color: Color(0x33215C91),
+            blurRadius: 18,
+            offset: Offset(0, 8),
           ),
         ],
       ),
@@ -269,7 +325,7 @@ class _WeatherCardState extends State<_WeatherCard> {
               const Icon(
                 Icons.location_on_outlined,
                 color: Colors.white,
-                size: 30,
+                size: 28,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -277,105 +333,206 @@ class _WeatherCardState extends State<_WeatherCard> {
                   preference?.weatherLocationName ?? 'Belakang Pondok, Padang Selatan, Kota Padang, Sumatera Barat',
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 19,
+                    fontSize: 16,
+                    height: 1.18,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+          const SizedBox(height: 6),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+              // Keep the icon beside the forecast only when the remaining
+              // text width can accommodate scaled text. On phones, the icon
+              // gets its own row so it cannot squeeze the temperature or
+              // source into a few pixels.
+              final narrow = constraints.maxWidth < 430 * textScale;
+              final temperature = Text(
+                slot == null
+                    ? '--\u00B0C'
+                    : slot.temperatureMinCelsius != null &&
+                          slot.temperatureMaxCelsius != null
+                    ? '${slot.temperatureMinCelsius!.round()}\u00B0–${slot.temperatureMaxCelsius!.round()}\u00B0C'
+                    : slot.temperatureCelsius == null
+                    ? '--\u00B0C'
+                    : '${slot.temperatureCelsius}\u00B0C',
+                key: const Key('home-current-temperature'),
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 36,
+                  height: 1.05,
+                  fontWeight: FontWeight.w700,
+                ),
+              );
+              final condition = Text(
+                slot?.description ?? (_error ?? 'Prakiraan sedang dimuat'),
+                key: const Key('home-current-condition'),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  height: 1.2,
+                  fontWeight: FontWeight.w600,
+                ),
+              );
+              final metadata = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_error != null)
+                    TextButton(
+                      onPressed: () => _load(_loadedCode ?? '13.71.01.1001'),
+                      child: const Text('Coba lagi'),
+                    ),
+                  if (slot != null)
                     Text(
-                      slot == null
-                          ? '--\u00B0C'
-                          : slot.temperatureMinCelsius != null &&
-                                slot.temperatureMaxCelsius != null
-                          ? '${slot.temperatureMinCelsius!.round()}\u00B0–${slot.temperatureMaxCelsius!.round()}\u00B0C'
-                          : slot.temperatureCelsius == null
-                          ? '--\u00B0C'
-                          : '${slot.temperatureCelsius}\u00B0C',
+                      'Berlaku ${slot.localDateTime.hour.toString().padLeft(2, '0')}:${slot.localDateTime.minute.toString().padLeft(2, '0')} WIB',
+                      key: const Key('home-current-valid-time'),
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 34,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        height: 1.25,
                       ),
+                    ),
+                  if (slot != null)
+                    Text(
+                      'Sumber: ${slot.source}',
+                      key: const Key('home-current-source'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        height: 1.25,
+                      ),
+                    ),
+                  if (_weather?.stale == true)
+                    Text(
+                      'Data tersimpan \u00B7 diperbarui ${_homeWibClock(_weather!.fetchedAt)} WIB',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        height: 1.25,
+                      ),
+                    ),
+                ],
+              );
+              final icon = slot == null
+                  ? const SizedBox.shrink()
+                  : AnimatedBuilder(
+                      animation: _cloudMotion,
+                      builder: (context, child) => Transform.translate(
+                        offset: Offset(0, -2 * _cloudMotion.value),
+                        child: child,
+                      ),
+                      child: Image.asset(
+                        weatherForecastAsset(slot),
+                        width: narrow ? 138 : 164,
+                        height: narrow ? 138 : 164,
+                        fit: BoxFit.contain,
+                        key: const Key('home-current-weather-icon'),
+                        semanticLabel: weatherConditionIconLabel(
+                          slot.condition,
+                        ),
+                      ),
+                    );
+              if (narrow) {
+                // Compact, balanced layout: text on the left, illustration on
+                // the right. Never let the image consume the text's width.
+                final iconSize = (constraints.maxWidth * 0.40)
+                    .clamp(100.0, 138.0);
+                return Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            temperature,
+                            const SizedBox(height: 6),
+                            condition,
+                            const SizedBox(height: 6),
+                            metadata,
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      SizedBox(
+                        width: iconSize,
+                        height: iconSize,
+                        child: Center(child: icon),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        temperature,
+                        const SizedBox(height: 4),
+                        condition,
+                        metadata,
+                      ],
+                    ),
+                  ),
+                  icon,
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 18),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final map = _WeatherAction(
+                icon: Icons.map_outlined,
+                label: 'Peta',
+                onTap: widget.onMap,
+              );
+              final cctv = _WeatherAction(
+                icon: Icons.videocam_outlined,
+                label: 'CCTV',
+                onTap: widget.onCctv,
+              );
+              final emergency = _WeatherAction(
+                icon: Icons.call_outlined,
+                label: 'Darurat',
+                onTap: widget.onEmergency,
+              );
+              final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+              if (constraints.maxWidth < 290 * textScale) {
+                return Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: map),
+                        const SizedBox(width: 8),
+                        Expanded(child: cctv),
+                      ],
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      slot?.description ??
-                          (_error ?? 'Prakiraan sedang dimuat'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (_error != null)
-                      TextButton(
-                        onPressed: () => _load(_loadedCode ?? '13.71.01.1001'),
-                        child: const Text('Coba lagi'),
-                      ),
-                    if (slot != null)
-                      Text(
-                        'Berlaku ${slot.localDateTime.hour.toString().padLeft(2, '0')}:${slot.localDateTime.minute.toString().padLeft(2, '0')} WIB \u00B7 ${slot.source}',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 11,
-                        ),
-                      ),
-                    if (_weather?.stale == true)
-                      Text(
-                        'Data tersimpan \u00B7 diperbarui ${_homeWibClock(_weather!.fetchedAt)} WIB',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 11,
-                        ),
-                      ),
+                    SizedBox(width: double.infinity, child: emergency),
                   ],
-                ),
-              ),
-              if (slot != null)
-                Image.asset(
-                  weatherConditionAsset(slot.condition),
-                  width: 80,
-                  height: 80,
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _WeatherAction(
-                  icon: Icons.map_outlined,
-                  label: 'Peta',
-                  onTap: widget.onMap,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _WeatherAction(
-                  icon: Icons.videocam_outlined,
-                  label: 'CCTV',
-                  onTap: widget.onCctv,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _WeatherAction(
-                  icon: Icons.call_outlined,
-                  label: 'Darurat',
-                  onTap: widget.onEmergency,
-                ),
-              ),
-            ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: map),
+                  const SizedBox(width: 8),
+                  Expanded(child: cctv),
+                  const SizedBox(width: 8),
+                  Expanded(child: emergency),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -399,10 +556,11 @@ class _WeatherAction extends StatelessWidget {
     style: OutlinedButton.styleFrom(
       backgroundColor: Colors.white,
       foregroundColor: AppTheme.primary,
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 8),
       side: BorderSide.none,
+      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
     ),
-    icon: Icon(icon, size: 17),
+    icon: Icon(icon, size: 18),
     label: Text(label, overflow: TextOverflow.ellipsis),
   );
 }
@@ -483,10 +641,11 @@ class _StatusCardState extends State<_StatusCard> {
               '${demo == null ? '' : ' · ${demo.cm} cm (${demo.trend}, simulasi)'}';
 
     return Card(
-      color: const Color(0xFFF7C7C4),
+      elevation: 2,
+      color: const Color(0xFFFFF1EF),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(28),
-        side: const BorderSide(color: Color(0xFFD99A96)),
+        borderRadius: BorderRadius.circular(24),
+        side: const BorderSide(color: Color(0xFFFFC7C0)),
       ),
       child: ListTile(
         key: const Key('open-warning-status'),
@@ -507,19 +666,53 @@ class _StatusCardState extends State<_StatusCard> {
             size: 30,
           ),
         ),
-        title: const Text(
-          'Status siaga banjir',
-          style: TextStyle(
-            color: Color(0xFFC92D22),
-            fontWeight: FontWeight.w700,
-            fontSize: 18,
-          ),
+        title: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Status Siaga Banjir',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Color(0xFF9E2019),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                ),
+              ),
+            ),
+            if (demo != null) ...[
+              const SizedBox(width: 6),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Color(0xFFFFD9D2),
+                  borderRadius: BorderRadius.all(Radius.circular(20)),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text(
+                    'Data Demo',
+                    style: TextStyle(
+                      color: Color(0xFF8C231B),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
         subtitle: Text(
           subtitle,
-          style: const TextStyle(color: Color(0xFF9C322B)),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Color(0xFF79251F),
+            fontSize: 14,
+            height: 1.3,
+          ),
         ),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: const Icon(Icons.chevron_right, color: Color(0xFF9E2019)),
       ),
     );
   }
@@ -637,10 +830,11 @@ class _EvacuationSummaryState extends State<_EvacuationSummary> {
               : 'Belum ada titik evakuasi tersedia'
         : '${nearest.area} • ${nearest.name}${_origin == null ? ' · Pilih/aktifkan lokasi untuk melihat jarak' : ' · ${_distanceLabel(Distance().as(LengthUnit.Meter, _origin!, nearest.point))}'}';
     return Card(
-      color: const Color(0xFF82CAD5),
+      elevation: 2,
+      color: const Color(0xFFE4FAF8),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(28),
-        side: const BorderSide(color: Color(0xFF62AEB9)),
+        borderRadius: BorderRadius.circular(24),
+        side: const BorderSide(color: Color(0xFFA7E8E3)),
       ),
       child: ListTile(
         key: const Key('open-evacuation'),
@@ -654,19 +848,28 @@ class _EvacuationSummaryState extends State<_EvacuationSummary> {
           vertical: 12,
         ),
         leading: const CircleAvatar(
-          backgroundColor: Color(0xFF9AD7E0),
+          backgroundColor: Color(0xFFC7F5F0),
           child: Icon(
             Icons.home_work_outlined,
-            color: AppTheme.primary,
+            color: Color(0xFF008F93),
             size: 30,
           ),
         ),
         title: const Text(
           'Titik Evakuasi',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          style: TextStyle(
+            color: Color(0xFF06385A),
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+          ),
         ),
-        subtitle: Text(subtitle),
-        trailing: const Icon(Icons.chevron_right),
+        subtitle: Text(
+          subtitle,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 14, height: 1.3),
+        ),
+        trailing: const Icon(Icons.chevron_right, color: Color(0xFF06385A)),
       ),
     );
   }
@@ -680,30 +883,59 @@ class _SectionHeading extends StatelessWidget {
   const _SectionHeading({
     required this.title,
     required this.onSeeAll,
+    this.icon,
     this.seeAllKey,
     this.seeAllLabel = 'Lihat semua',
   });
   final String title;
   final VoidCallback onSeeAll;
+  final IconData? icon;
   final Key? seeAllKey;
   final String seeAllLabel;
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
+      if (icon != null) ...[
+        Icon(icon, color: AppTheme.primary, size: 25),
+        const SizedBox(width: 8),
+      ],
       Expanded(
         child: Text(
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
+          style: const TextStyle(
+            color: Color(0xFF123B61),
+            fontSize: 21,
+            height: 1.2,
+            fontWeight: FontWeight.w800,
+          ),
         ),
       ),
-      TextButton(
-        key: seeAllKey,
-        onPressed: onSeeAll,
-        child: Row(
-          children: [Text(seeAllLabel), const Icon(Icons.chevron_right)],
+      Flexible(
+        child: TextButton(
+          key: seeAllKey,
+          onPressed: onSeeAll,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  seeAllLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                    color: Color(0xFF006FC9),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: Color(0xFF006FC9)),
+            ],
+          ),
         ),
       ),
     ],
@@ -713,6 +945,62 @@ class _SectionHeading extends StatelessWidget {
 String _homeWibClock(DateTime value) {
   final wib = value.toUtc().add(const Duration(hours: 7));
   return '${wib.hour.toString().padLeft(2, '0')}:${wib.minute.toString().padLeft(2, '0')}';
+}
+
+class _SoftSkyWavePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final firstPaint = Paint()..color = const Color(0x182B91D0);
+    final firstWave = ui.Path()
+      ..moveTo(0, size.height * .86)
+      ..cubicTo(
+        size.width * .22,
+        size.height * .80,
+        size.width * .29,
+        size.height * .94,
+        size.width * .52,
+        size.height * .88,
+      )
+      ..cubicTo(
+        size.width * .74,
+        size.height * .82,
+        size.width * .83,
+        size.height * .94,
+        size.width,
+        size.height * .85,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(firstWave, firstPaint);
+
+    final secondPaint = Paint()..color = const Color(0x102B91D0);
+    final secondWave = ui.Path()
+      ..moveTo(0, size.height * .92)
+      ..cubicTo(
+        size.width * .25,
+        size.height * .87,
+        size.width * .39,
+        size.height * .98,
+        size.width * .63,
+        size.height * .91,
+      )
+      ..cubicTo(
+        size.width * .80,
+        size.height * .86,
+        size.width * .89,
+        size.height * .97,
+        size.width,
+        size.height * .91,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(secondWave, secondPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SoftSkyWavePainter oldDelegate) => false;
 }
 
 class _ForecastStrip extends StatefulWidget {
@@ -762,11 +1050,13 @@ class _ForecastStripState extends State<_ForecastStrip> {
 
   @override
   Widget build(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final stripHeight = (184 * textScale).clamp(184.0, 300.0);
     final weather = _weather;
     if (weather == null) {
       return SizedBox(
         key: const Key('home-forecast-strip'),
-        height: 154,
+        height: (180 * textScale).clamp(180.0, 300.0),
         child: Center(
           child: _error == null
               ? const Text('Memuat prakiraan BMKG…')
@@ -788,28 +1078,43 @@ class _ForecastStripState extends State<_ForecastStrip> {
 
     return SizedBox(
       key: const Key('home-forecast-strip'),
-      height: 154,
-      child: ScrollConfiguration(
-        behavior: const MaterialScrollBehavior().copyWith(
-          dragDevices: {
-            PointerDeviceKind.touch,
-            PointerDeviceKind.mouse,
-            PointerDeviceKind.trackpad,
-          },
-        ),
-        child: ListView(
-          key: const Key('home-forecast-list'),
-          scrollDirection: Axis.horizontal,
-          children: [
-            for (var i = 0; i < days.length; i++)
-              _buildDayCard(days[i], i, widget.onTap),
-          ],
-        ),
+      height: stripHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+          final baseCardWidth = ((constraints.maxWidth - 20) / 3).clamp(
+            104.0,
+            240.0,
+          );
+          final cardWidth = (baseCardWidth * textScale).clamp(104.0, 280.0);
+          return ScrollConfiguration(
+            behavior: const MaterialScrollBehavior().copyWith(
+              dragDevices: {
+                PointerDeviceKind.touch,
+                PointerDeviceKind.mouse,
+                PointerDeviceKind.trackpad,
+              },
+            ),
+            child: ListView(
+              key: const Key('home-forecast-list'),
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (var i = 0; i < days.length; i++)
+                  _buildDayCard(days[i], i, widget.onTap, cardWidth),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildDayCard(DateTime day, int index, VoidCallback onTap) {
+  Widget _buildDayCard(
+    DateTime day,
+    int index,
+    VoidCallback onTap,
+    double cardWidth,
+  ) {
     final slots = _weather!.slots
         .where(
           (slot) =>
@@ -819,27 +1124,40 @@ class _ForecastStripState extends State<_ForecastStrip> {
         )
         .toList();
     if (slots.isEmpty) {
-      return Card(
-        color: const Color(0xFFE1EAF3),
-        margin: const EdgeInsets.only(right: 10),
-        child: SizedBox(
-          width: 116,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              Text(_forecastWeekday(day.weekday)),
-              const Icon(Icons.cloud_outlined, size: 36, color: Colors.grey),
-              const Text(
-                'Belum tersedia',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12),
+      return Container(
+        width: cardWidth,
+        margin: const EdgeInsets.only(right: 10, bottom: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE9F4FF),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: const Color(0xFFD5E9FC)),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            Text(
+              _forecastWeekday(day.weekday),
+              style: const TextStyle(
+                color: Color(0xFF123B61),
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
               ),
-              const Text(
-                'Sumber belum tersedia',
-                style: TextStyle(fontSize: 10),
-              ),
-            ],
-          ),
+            ),
+            const Icon(
+              Icons.cloud_outlined,
+              size: 46,
+              color: Color(0xFF7892AA),
+            ),
+            const Text(
+              'Belum tersedia',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: Color(0xFF35536F)),
+            ),
+            const Text(
+              'Sumber belum tersedia',
+              style: TextStyle(fontSize: 13, color: Color(0xFF35536F)),
+            ),
+          ],
         ),
       );
     }
@@ -864,26 +1182,79 @@ class _ForecastStripState extends State<_ForecastStrip> {
         ? '--\u00B0C'
         : '${temps.reduce((a, b) => a < b ? a : b).round()}\u00B0'
               ' - ${temps.reduce((a, b) => a > b ? a : b).round()}\u00B0C';
-    return InkWell(
-      key: Key('home-forecast-card-$index'),
-      onTap: onTap,
-      child: Card(
-        color: index == 0 ? const Color(0xFF78B8F0) : const Color(0xFFB5D2F2),
-        margin: const EdgeInsets.only(right: 10),
-        child: SizedBox(
-          width: 116,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              Text(dateLabel),
-              Image.asset(
-                weatherConditionAsset(representative.condition),
-                width: 36,
-                height: 36,
-              ),
-              Text(range, style: const TextStyle(fontSize: 16)),
-              Text(source, style: const TextStyle(fontSize: 13)),
-            ],
+    final featured = index == 0;
+    return Container(
+      width: cardWidth,
+      margin: const EdgeInsets.only(right: 10, bottom: 8),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: featured
+              ? const [Color(0xFF35A9F0), Color(0xFF0872CF)]
+              : const [Color(0xFFE6F3FF), Color(0xFFC9E4FC)],
+        ),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: featured ? const Color(0xFF77C6FA) : const Color(0xFFB7D9F6),
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1F1769AA),
+            blurRadius: 9,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: Key('home-forecast-card-$index'),
+          borderRadius: BorderRadius.circular(24),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                Text(
+                  dateLabel,
+                  style: TextStyle(
+                    color: featured ? Colors.white : const Color(0xFF123B61),
+                    fontSize: cardWidth < 110 ? 14 : 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Image.asset(
+                  weatherForecastAsset(representative),
+                  width: 64,
+                  height: 64,
+                  fit: BoxFit.contain,
+                  key: Key('home-forecast-weather-icon-$index'),
+                  semanticLabel: weatherConditionIconLabel(
+                    representative.condition,
+                  ),
+                ),
+                Text(
+                  range,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: featured ? Colors.white : const Color(0xFF123B61),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                Text(
+                  source,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: featured ? Colors.white : const Color(0xFF123B61),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -950,51 +1321,64 @@ class _NewsStripState extends State<_NewsStrip> {
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    key: const Key('home-news-strip'),
-    height: 260,
-    child: _loading
-        ? const Center(
-            child: CircularProgressIndicator(key: Key('home-news-loading')),
-          )
-        : _error != null
-        ? Center(
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _error!,
-                      key: const Key('home-news-error'),
-                      textAlign: TextAlign.center,
-                    ),
-                    TextButton(
-                      key: const Key('home-news-retry'),
-                      onPressed: _load,
-                      child: const Text('Coba lagi'),
-                    ),
-                  ],
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final cardHeight = (190 * scale).clamp(190.0, 320.0);
+    return SizedBox(
+      key: const Key('home-news-strip'),
+      height: cardHeight + 18,
+      child: _loading
+          ? const Center(
+              child: CircularProgressIndicator(key: Key('home-news-loading')),
+            )
+          : _error != null
+          ? Center(
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _error!,
+                        key: const Key('home-news-error'),
+                        textAlign: TextAlign.center,
+                      ),
+                      TextButton(
+                        key: const Key('home-news-retry'),
+                        onPressed: _load,
+                        child: const Text('Coba lagi'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
+            )
+          : _items.isEmpty
+          ? const Center(
+              child: Text(
+                'Belum ada berita yang diterbitkan.',
+                key: Key('home-news-empty'),
+              ),
+            )
+          : ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (var i = 0; i < _items.length; i++)
+                  NewsArticleCard(
+                    news: _items[i],
+                    index: i,
+                    width: (MediaQuery.sizeOf(context).width - 32).clamp(
+                      280.0,
+                      520.0,
+                    ),
+                    featured: true,
+                    featuredHeight: cardHeight,
+                  ),
+              ],
             ),
-          )
-        : _items.isEmpty
-        ? const Center(
-            child: Text(
-              'Belum ada berita yang diterbitkan.',
-              key: Key('home-news-empty'),
-            ),
-          )
-        : ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              for (var i = 0; i < _items.length; i++)
-                NewsArticleCard(news: _items[i], index: i),
-            ],
-          ),
-  );
+    );
+  }
 }
 
 class _EmergencyContactsDialog extends StatelessWidget {

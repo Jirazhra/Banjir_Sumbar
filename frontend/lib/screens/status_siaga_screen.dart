@@ -84,7 +84,8 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
 
   List<SitabaStation> _visibleStations(List<SitabaStation> source) {
     final rows = source.where((station) {
-      final area = sitabaDemoFor(station)?.area ?? 'Wilayah lainnya';
+      final area =
+          sitabaAdministrativeArea(station) ?? 'Wilayah belum terverifikasi';
       return (_selectedArea == null || _selectedArea == area) &&
           sitabaNameMatches(station, _query);
     }).toList();
@@ -159,94 +160,136 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
           ),
         ],
       ),
-      body: _loading && response == null
-          ? const Center(
-              child: CircularProgressIndicator(key: Key('status-loading')),
-            )
-          : _error != null && response == null
-          ? _errorState()
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 980),
-                child: Column(
-                  children: [
-                    if (response != null) _sourceBanner(response),
-                    _searchField(),
-                    _filterStrip(sourceStations),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-                      child: _sortDropdown(),
-                    ),
-                    if (_error != null && response != null)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(
-                          'Pembaruan gagal. Data cache terakhir ditampilkan.',
-                        ),
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFEAF5FF), Color(0xFFF7FBFF), Color(0xFFF2F8FD)],
+          ),
+        ),
+        child: Stack(
+          children: [
+            const Positioned.fill(
+              child: IgnorePointer(child: _StatusSkyDecoration()),
+            ),
+            if (_loading && response == null)
+              const Center(
+                child: CircularProgressIndicator(key: Key('status-loading')),
+              )
+            else if (_error != null && response == null)
+              _errorState()
+            else
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 980),
+                  child: Column(
+                    children: [
+                      if (response != null) _sourceBanner(response),
+                      _searchField(),
+                      _filterStrip(sourceStations),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                        child: _sortDropdown(),
                       ),
-                    Expanded(
-                      child: RefreshIndicator(
-                        onRefresh: _loadStations,
-                        child: ListView(
-                          key: const Key('status-station-list'),
-                          padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Text(
-                                'Jumlah pos: ${stations.length}',
-                                key: const Key('warning-count'),
-                                style: const TextStyle(
-                                  color: AppTheme.textSecondary,
+                      if (_error != null && response != null)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            'Pembaruan gagal. Data cache terakhir ditampilkan.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                        ),
+                      Expanded(
+                        child: RefreshIndicator(
+                          onRefresh: _loadStations,
+                          child: ListView(
+                            key: const Key('status-station-list'),
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(2, 0, 0, 10),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 4,
+                                      height: 24,
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.primary,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Jumlah pos: ${stations.length}',
+                                      key: const Key('warning-count'),
+                                      style: const TextStyle(
+                                        color: AppTheme.primary,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
-                            if (stations.isEmpty)
-                              const Card(
-                                key: Key('warning-empty-state'),
-                                child: Padding(
-                                  padding: EdgeInsets.all(20),
-                                  child: Text(
-                                    'Tidak ada pos yang cocok dengan filter atau pencarian.',
+                              if (stations.isEmpty)
+                                const Card(
+                                  key: Key('warning-empty-state'),
+                                  child: Padding(
+                                    padding: EdgeInsets.all(20),
+                                    child: Text(
+                                      'Tidak ada pos yang cocok dengan filter atau pencarian.',
+                                    ),
                                   ),
-                                ),
-                              )
-                            else
-                              ...stations.map(
-                                (station) => _SitabaStationCard(
-                                  station: station,
-                                  cacheStale: response?.cacheStale ?? false,
-                                  onTap: () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => SitabaDetailPosScreen(
-                                        station: station,
-                                        cacheStale:
-                                            response?.cacheStale ?? false,
+                                )
+                              else
+                                ...stations.map(
+                                  (station) => _SitabaStationCard(
+                                    station: station,
+                                    cacheStale: response?.cacheStale ?? false,
+                                    onTap: () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => SitabaDetailPosScreen(
+                                          station: station,
+                                          cacheStale:
+                                              response?.cacheStale ?? false,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            const Padding(
-                              padding: EdgeInsets.fromLTRB(2, 12, 2, 12),
-                              child: Text(
-                                'SIMULASI AKADEMIK: angka cm, tren, dan pengelompokan wilayah adalah contoh untuk tugas kuliah, bukan pengukuran SITABA. Nama pos dan status Siaga berasal dari SITABA. Data lama tidak menunjukkan kondisi terkini.',
-                                key: Key('status-data-note'),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  height: 1.4,
-                                  color: AppTheme.textSecondary,
+                              if (stations.any(
+                                (station) => sitabaDemoFor(station) != null,
+                              ))
+                                const Padding(
+                                  padding: EdgeInsets.fromLTRB(2, 4, 2, 14),
+                                  child: Text(
+                                    'water_level SITABA ditampilkan tanpa konversi. Tren berlabel Data Demo; data lama bukan kondisi terkini.',
+                                    key: Key('status-data-note'),
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      height: 1.35,
+                                      color: AppTheme.textSecondary,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
+          ],
+        ),
+      ),
       bottomNavigationBar: AppBottomNavigationBar(
         key: const Key('warning-navigation'),
         currentIndex: 0,
@@ -299,50 +342,113 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
   );
 
   Widget _sourceBanner(SitabaStationsResponse response) => Container(
-    margin: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    margin: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+    padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
     decoration: BoxDecoration(
-      color: const Color(0xFFE2F1FF),
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Row(
-      children: [
-        const Icon(Icons.water_outlined, color: AppTheme.primary),
-        const SizedBox(width: 10),
-        const Expanded(
-          child: Text(
-            'Sumber pos: SITABA',
-            key: Key('sitaba-source-banner'),
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-          ),
+      gradient: const LinearGradient(
+        colors: [Color(0xFFE6F3FF), Color(0xFFD8ECFF)],
+      ),
+      borderRadius: BorderRadius.circular(22),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x120B5797),
+          blurRadius: 10,
+          offset: Offset(0, 3),
         ),
-        IconButton(
-          key: const Key('warning-refresh'),
-          tooltip: 'Perbarui data',
-          visualDensity: VisualDensity.compact,
-          onPressed: _loading ? null : _loadStations,
-          icon: const Icon(Icons.refresh, color: AppTheme.primary),
+      ],
+    ),
+    child: Stack(
+      children: [
+        const Positioned.fill(
+          child: IgnorePointer(child: _BannerWaveDecoration()),
+        ),
+        Row(
+          children: [
+            const Icon(Icons.waves_rounded, color: AppTheme.primary, size: 30),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Sumber pos: SITABA',
+                    key: Key('sitaba-source-banner'),
+                    style: TextStyle(
+                      color: Color(0xFF173A5D),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 17,
+                    ),
+                  ),
+                  if (response.manager.trim().isNotEmpty)
+                    Text(
+                      response.manager,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        color: AppTheme.textSecondary,
+                        fontSize: 13,
+                        height: 1.25,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            IconButton(
+              key: const Key('warning-refresh'),
+              tooltip: 'Perbarui data SITABA',
+              onPressed: _loading ? null : _loadStations,
+              icon: const Icon(Icons.refresh_rounded),
+              color: AppTheme.primary,
+              iconSize: 28,
+              style: IconButton.styleFrom(
+                backgroundColor: const Color(0xBFFFFFFF),
+                minimumSize: const Size(46, 46),
+              ),
+            ),
+          ],
         ),
       ],
     ),
   );
 
   Widget _searchField() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-    child: SizedBox(
-      height: 46,
+    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+    child: Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x100B5797),
+            blurRadius: 9,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
       child: TextField(
         key: const Key('warning-search'),
         controller: _searchController,
         onChanged: (value) => setState(() => _query = value),
+        style: const TextStyle(fontSize: 16, color: AppTheme.textPrimary),
         decoration: InputDecoration(
-          prefixIcon: const Icon(Icons.search),
+          prefixIcon: const Icon(Icons.search, color: AppTheme.textSecondary),
           hintText: 'Cari nama pos',
-          isDense: true,
+          hintStyle: const TextStyle(
+            fontSize: 16,
+            color: AppTheme.textSecondary,
+          ),
           filled: true,
           fillColor: Colors.white,
-          contentPadding: const EdgeInsets.symmetric(vertical: 8),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          contentPadding: const EdgeInsets.symmetric(
+            vertical: 16,
+            horizontal: 16,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(22),
+            borderSide: const BorderSide(color: Color(0xFFB7CBE0), width: 1.4),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(22),
+            borderSide: const BorderSide(color: AppTheme.primary, width: 1.7),
+          ),
           suffixIcon: _query.isEmpty
               ? null
               : IconButton(
@@ -361,23 +467,19 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
   Widget _filterStrip(List<SitabaStation> stations) {
     final areas =
         stations
-            .map((s) => sitabaDemoFor(s)?.area ?? 'Wilayah lainnya')
+            .map(sitabaAdministrativeArea)
+            .whereType<String>()
             .toSet()
             .toList()
           ..sort();
-    final preferred = <String>[
-      'Kota Padang',
-      'Kota Bukittinggi',
-      'Kota Payakumbuh',
-      'Kota Pariaman',
-    ];
     final entries = <String?>[
       null,
-      ...preferred,
-      ...areas.where((area) => !preferred.contains(area)),
+      ...areas,
+      if (stations.any((station) => sitabaAdministrativeArea(station) == null))
+        'Wilayah belum terverifikasi',
     ];
     return SizedBox(
-      height: 52,
+      height: 58,
       child: ScrollConfiguration(
         behavior: const MaterialScrollBehavior().copyWith(
           dragDevices: {
@@ -388,22 +490,33 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
         ),
         child: ListView.separated(
           key: const Key('warning-area-filters'),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
           scrollDirection: Axis.horizontal,
           itemCount: entries.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          separatorBuilder: (_, _) => const SizedBox(width: 9),
           itemBuilder: (context, index) {
             final area = entries[index];
             final selected = area == _selectedArea;
             return ChoiceChip(
-              key: Key('warning-area-${area ?? 'all'}'),
+              key: Key(
+                'warning-area-${area == null
+                    ? 'all'
+                    : area == 'Wilayah belum terverifikasi'
+                    ? '__unverified__'
+                    : area}',
+              ),
               label: Text(area ?? 'Semua'),
               selected: selected,
               showCheckmark: false,
               selectedColor: AppTheme.primary,
-              backgroundColor: const Color(0xFFB9D2EC),
+              backgroundColor: const Color(0xFFD5E9FC),
+              side: BorderSide(
+                color: selected ? AppTheme.primary : const Color(0xFFC4DDF4),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               labelStyle: TextStyle(
-                color: selected ? Colors.white : const Color(0xFF132536),
+                fontSize: 15,
+                color: selected ? Colors.white : const Color(0xFF173A5D),
                 fontWeight: FontWeight.w700,
               ),
               onSelected: (_) => setState(() => _selectedArea = area),
@@ -414,52 +527,72 @@ class _StatusSiagaScreenState extends State<StatusSiagaScreen> {
     );
   }
 
-  Widget _sortDropdown() => DropdownButtonFormField<_StationSort>(
-    key: const Key('warning-sort'),
-    isExpanded: true,
-    initialValue: _sort,
-    decoration: InputDecoration(
-      prefixIcon: const Icon(Icons.swap_vert, color: Color(0xFF159447)),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(28),
-        borderSide: const BorderSide(color: Color(0xFF8B98A5)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(28),
-        borderSide: const BorderSide(color: Color(0xFF8B98A5)),
-      ),
-      filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+  Widget _sortDropdown() => Container(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: const Color(0xFFC7D7E7), width: 1.2),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x100B5797),
+          blurRadius: 8,
+          offset: Offset(0, 3),
+        ),
+      ],
     ),
-    items: const [
-      DropdownMenuItem(
-        value: _StationSort.nameAscending,
-        child: Text('Urutan: nama pos A–Z'),
+    child: DropdownButtonFormField<_StationSort>(
+      key: const Key('warning-sort'),
+      isExpanded: true,
+      initialValue: _sort,
+      iconSize: 21,
+      decoration: InputDecoration(
+        prefixIcon: const Icon(Icons.swap_vert, color: Color(0xFF167E78)),
+        prefixIconConstraints: const BoxConstraints(
+          minWidth: 42,
+          minHeight: 48,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: BorderSide.none,
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 12,
+        ),
       ),
-      DropdownMenuItem(
-        value: _StationSort.nameDescending,
-        child: Text('Urutan: nama pos Z–A'),
-      ),
-      DropdownMenuItem(
-        value: _StationSort.newestMeasurement,
-        child: Text('Urutan: pengukuran terbaru'),
-      ),
-      DropdownMenuItem(
-        value: _StationSort.oldestMeasurement,
-        child: Text('Urutan: pengukuran terlama'),
-      ),
-      DropdownMenuItem(
-        value: _StationSort.highestDemo,
-        child: Text('Urutan: air tertinggi (demo)'),
-      ),
-      DropdownMenuItem(
-        value: _StationSort.lowestDemo,
-        child: Text('Urutan: air terendah (demo)'),
-      ),
-    ],
-    onChanged: (value) =>
-        setState(() => _sort = value ?? _StationSort.nameAscending),
+      items: const [
+        DropdownMenuItem(
+          value: _StationSort.nameAscending,
+          child: Text('Urutan: nama pos A–Z'),
+        ),
+        DropdownMenuItem(
+          value: _StationSort.nameDescending,
+          child: Text('Urutan: nama pos Z–A'),
+        ),
+        DropdownMenuItem(
+          value: _StationSort.newestMeasurement,
+          child: Text('Urutan: pengukuran terbaru'),
+        ),
+        DropdownMenuItem(
+          value: _StationSort.oldestMeasurement,
+          child: Text('Urutan: pengukuran terlama'),
+        ),
+        DropdownMenuItem(
+          value: _StationSort.highestDemo,
+          child: Text('Urutan: air tertinggi (demo)'),
+        ),
+        DropdownMenuItem(
+          value: _StationSort.lowestDemo,
+          child: Text('Urutan: air terendah (demo)'),
+        ),
+      ],
+      onChanged: (value) =>
+          setState(() => _sort = value ?? _StationSort.nameAscending),
+    ),
   );
 }
 
@@ -477,156 +610,512 @@ class _SitabaStationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final demo = sitabaDemoFor(station);
     final isOld = cacheStale || station.measurementStale;
-    final status = station.status?.trim().isNotEmpty == true
-        ? station.status!.trim()
-        : 'Status belum tersedia';
+    final rawStatus = station.status?.trim() ?? '';
+    final status = rawStatus.isEmpty
+        ? 'Status belum tersedia'
+        : _formatStatusLabel(rawStatus);
+    final statusColor = sitabaStatusColor(station.status);
+    final statusTextColor = sitabaStatusTextColor(station.status);
     final measured = station.measuredAt == null
         ? 'Waktu belum tersedia'
         : '${_formatDateTime(station.measuredAt!)} WIB';
-    final level = demo == null ? '—' : '${demo.cm} cm';
+    final level = station.waterLevel?.toString() ?? 'Belum tersedia';
     return Card(
       key: Key('status-card-${station.id}'),
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 14),
       color: Colors.white,
-      elevation: 1.3,
-      shadowColor: const Color(0x22000000),
+      elevation: 3,
+      shadowColor: const Color(0x1D17629C),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
-        side: const BorderSide(color: Color(0xFFD0D7DE)),
+        side: const BorderSide(color: Color(0xFFDCE7F1)),
       ),
       child: InkWell(
         key: Key('status-open-detail-${station.id}'),
         onTap: onTap,
         borderRadius: BorderRadius.circular(22),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(22),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+              final compact = constraints.maxWidth < 340 || textScale > 1.2;
+              final reading = Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Text(
-                      sitabaDisplayName(station.name),
-                      key: Key('status-name-${station.id}'),
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF142A3D),
-                      ),
-                    ),
+                  Flexible(child: _levelPill(level)),
+                  const SizedBox(width: 5),
+                  const Icon(
+                    Icons.chevron_right,
+                    size: 25,
+                    color: Color(0xFF173A5D),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    level,
-                    key: Key('status-water-level-${station.id}'),
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF142A3D),
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right, size: 22),
                 ],
-              ),
-              const SizedBox(height: 3),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${demo?.area ?? station.manager} · $measured',
-                      key: Key('status-location-time-${station.id}'),
-                      style: const TextStyle(
-                        fontSize: 12,
+              );
+              final trend = demo == null
+                  ? const Text(
+                      '—',
+                      style: TextStyle(
                         color: AppTheme.textSecondary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    )
+                  : _trend(demo);
+
+              return Stack(
+                children: [
+                  const Positioned.fill(
+                    child: IgnorePointer(child: _StationCardWaveDecoration()),
+                  ),
+                  Positioned(
+                    left: 0,
+                    top: 20,
+                    bottom: 20,
+                    child: Container(
+                      width: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF3340),
+                        borderRadius: BorderRadius.circular(4),
                       ),
                     ),
                   ),
-                  if (demo != null) ...[
-                    Icon(demo.trendIcon, size: 18, color: demo.trendColor),
-                    const SizedBox(width: 3),
-                    Text(
-                      demo.trend,
-                      style: TextStyle(
-                        color: demo.trendColor,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 16, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (compact) ...[
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: _stationName()),
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.chevron_right,
+                                size: 25,
+                                color: Color(0xFF173A5D),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          _stationMetadata(measured),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: reading,
+                          ),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 3, right: 4),
+                              child: trend,
+                            ),
+                          ),
+                        ] else
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _stationName(),
+                                    const SizedBox(height: 7),
+                                    _stationMetadata(measured),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  reading,
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: 3,
+                                      right: 4,
+                                    ),
+                                    child: trend,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (isOld)
+                              _badge(
+                                key: Key('status-stale-${station.id}'),
+                                label: 'Data lama',
+                                background: const Color(0xFFFFEDC8),
+                                foreground: const Color(0xFF81500B),
+                              ),
+                            if (demo != null)
+                              _badge(
+                                key: Key('status-demo-${station.id}'),
+                                label: 'Data Demo',
+                                background: const Color(0xFFE8F2FF),
+                                foreground: const Color(0xFF145A92),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 9),
+                        Container(
+                          key: Key('status-label-${station.id}'),
+                          width: double.infinity,
+                          constraints: const BoxConstraints(minHeight: 40),
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                statusColor,
+                                Color.lerp(statusColor, Colors.black, 0.08)!,
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(22),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                color: statusTextColor,
+                                size: 19,
+                              ),
+                              const SizedBox(width: 7),
+                              Flexible(
+                                child: Text(
+                                  status,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: statusTextColor,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ],
-              ),
-              if (isOld) ...[
-                const SizedBox(height: 5),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    key: Key('status-stale-${station.id}'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFE7C2),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Text(
-                      'Data lama',
-                      style: TextStyle(
-                        color: Color(0xFF8A4B08),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 8),
-              Container(
-                key: Key('status-label-${station.id}'),
-                width: double.infinity,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: sitabaStatusColor(station.status),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  status,
-                  style: TextStyle(
-                    color: sitabaStatusTextColor(station.status),
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-            ],
+              );
+            },
           ),
         ),
       ),
     );
   }
+
+  Widget _stationName() => Text(
+    sitabaDisplayName(station.name),
+    key: Key('status-name-${station.id}'),
+    style: const TextStyle(
+      fontSize: 17,
+      height: 1.25,
+      fontWeight: FontWeight.w800,
+      color: Color(0xFF142A3D),
+    ),
+  );
+
+  Widget _stationMetadata(String measured) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            sitabaAdministrativeArea(station) == null
+                ? Icons.business_outlined
+                : Icons.location_on,
+            size: 18,
+            color: AppTheme.textSecondary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              sitabaAdministrativeArea(station) ??
+                  (station.manager.trim().isEmpty
+                      ? 'Wilayah belum terverifikasi'
+                      : 'Wilayah belum terverifikasi · ${station.manager}'),
+              key: Key('status-location-${station.id}'),
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 5),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.calendar_month_outlined,
+            size: 18,
+            color: AppTheme.textSecondary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              measured,
+              key: Key('status-location-time-${station.id}'),
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppTheme.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  Widget _level(String value, {bool alignEnd = false}) => Text(
+    value,
+    key: Key('status-water-level-${station.id}'),
+    textAlign: alignEnd ? TextAlign.end : TextAlign.start,
+    style: const TextStyle(
+      fontSize: 23,
+      height: 1.15,
+      fontWeight: FontWeight.w800,
+      color: Color(0xFF142A3D),
+    ),
+  );
+
+  Widget _levelPill(String value) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+    decoration: BoxDecoration(
+      color: const Color(0xFFDCEEFF),
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: _level(value, alignEnd: true),
+  );
+
+  Widget _trend(SitabaDemoData demo) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(demo.trendIcon, size: 22, color: demo.trendColor),
+      const SizedBox(width: 4),
+      Text(
+        demo.trend,
+        key: Key('status-trend-${station.id}'),
+        style: TextStyle(
+          color: demo.trendColor,
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ],
+  );
+
+  Widget _badge({
+    required Key key,
+    required String label,
+    required Color background,
+    required Color foreground,
+  }) => Container(
+    key: key,
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        color: foreground,
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
 }
 
 String _formatDateTime(DateTime instant) {
   final value = instant.toUtc().add(const Duration(hours: 7));
   const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
     'Mei',
-    'Jun',
-    'Jul',
-    'Agu',
-    'Sep',
-    'Okt',
-    'Nov',
-    'Des',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
   ];
   final day = value.day.toString().padLeft(2, '0');
   final hour = value.hour.toString().padLeft(2, '0');
   final minute = value.minute.toString().padLeft(2, '0');
-  return '$day ${months[value.month - 1]} ${value.year} $hour:$minute';
+  return '$day ${months[value.month - 1]} ${value.year} · $hour.$minute';
+}
+
+String _formatStatusLabel(String status) {
+  final match = RegExp(
+    r'^\s*siaga\s*([1-4])\s*$',
+    caseSensitive: false,
+  ).firstMatch(status);
+  return match == null ? status : 'Siaga ${match.group(1)}';
+}
+
+class _StationCardWaveDecoration extends StatelessWidget {
+  const _StationCardWaveDecoration();
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _StationCardWavePainter(),
+    child: const SizedBox.expand(),
+  );
+}
+
+class _StationCardWavePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final first = Path()
+      ..moveTo(0, size.height * .72)
+      ..cubicTo(
+        size.width * .2,
+        size.height * .82,
+        size.width * .34,
+        size.height * .92,
+        size.width * .55,
+        size.height * .82,
+      )
+      ..cubicTo(
+        size.width * .76,
+        size.height * .7,
+        size.width * .82,
+        size.height * .55,
+        size.width,
+        size.height * .62,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(first, Paint()..color = const Color(0x167CC1F2));
+
+    final second = Path()
+      ..moveTo(0, size.height * .88)
+      ..cubicTo(
+        size.width * .24,
+        size.height * .78,
+        size.width * .38,
+        size.height * .98,
+        size.width * .65,
+        size.height * .88,
+      )
+      ..cubicTo(
+        size.width * .82,
+        size.height * .82,
+        size.width * .9,
+        size.height * .68,
+        size.width,
+        size.height * .78,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(second, Paint()..color = const Color(0x1074B8EF));
+  }
+
+  @override
+  bool shouldRepaint(covariant _StationCardWavePainter oldDelegate) => false;
+}
+
+class _StatusSkyDecoration extends StatelessWidget {
+  const _StatusSkyDecoration();
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(painter: _StatusSkyPainter());
+}
+
+class _StatusSkyPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final upper = Path()
+      ..moveTo(0, size.height * .72)
+      ..cubicTo(
+        size.width * .24,
+        size.height * .65,
+        size.width * .6,
+        size.height * .82,
+        size.width,
+        size.height * .68,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(upper, Paint()..color = const Color(0x1076B9EF));
+    final lower = Path()
+      ..moveTo(0, size.height * .9)
+      ..cubicTo(
+        size.width * .34,
+        size.height * .8,
+        size.width * .72,
+        size.height * .97,
+        size.width,
+        size.height * .84,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(lower, Paint()..color = const Color(0x0D4F9BDD));
+  }
+
+  @override
+  bool shouldRepaint(covariant _StatusSkyPainter oldDelegate) => false;
+}
+
+class _BannerWaveDecoration extends StatelessWidget {
+  const _BannerWaveDecoration();
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(painter: _BannerWavePainter());
+}
+
+class _BannerWavePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(size.width * .55, size.height)
+      ..cubicTo(
+        size.width * .72,
+        size.height * .92,
+        size.width * .77,
+        size.height * .18,
+        size.width * .88,
+        size.height * .28,
+      )
+      ..cubicTo(
+        size.width * .93,
+        size.height * .34,
+        size.width * .95,
+        size.height * .5,
+        size.width,
+        size.height * .58,
+      )
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = const Color(0x2256A9E5));
+  }
+
+  @override
+  bool shouldRepaint(covariant _BannerWavePainter oldDelegate) => false;
 }

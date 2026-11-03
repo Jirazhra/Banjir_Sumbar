@@ -89,6 +89,15 @@ flutter:
     - assets/images/volunteer_bantuan.jpg
     - assets/images/kegiatan_perawatan_alat.jpg
     - assets/images/kegiatan_operasional_posko.jpg
+    - assets/weather/cerah.png
+    - assets/weather/berawan.png
+    - assets/weather/gerimis.png
+    - assets/weather/gerimis_lebat.png
+    - assets/weather/hujan_lebat.png
+    - assets/weather/hujan_ringan.png
+    - assets/weather/mendung.png
+    - assets/weather/udara_kabur.png
+
 
   # To add assets to your application, add an assets section, like this:
   # assets:
