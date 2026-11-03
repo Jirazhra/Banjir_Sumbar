@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val signingPropertiesFile = rootProject.file("key.properties")
+val signingProperties = Properties().apply {
+    if (signingPropertiesFile.isFile) {
+        signingPropertiesFile.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -31,9 +40,37 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            val releaseStoreFile = signingProperties.getProperty("storeFile")
+            val releaseStorePassword = signingProperties.getProperty("storePassword")
+            val releaseKeyAlias = signingProperties.getProperty("keyAlias")
+            val releaseKeyPassword = signingProperties.getProperty("keyPassword")
+            val releaseSigningConfigured = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+                .all { !it.isNullOrBlank() }
+            if (releaseSigningConfigured) {
+                val releaseKeystore = rootProject.file(releaseStoreFile!!)
+                if (releaseKeystore.isFile) {
+                    signingConfig = signingConfigs.create("releaseLocal") {
+                        storeFile = releaseKeystore
+                        storePassword = releaseStorePassword
+                        keyAlias = releaseKeyAlias
+                        keyPassword = releaseKeyPassword
+                    }
+                }
+            }
+        }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val releaseRequested = allTasks.any { it.name == "assembleRelease" || it.name == "bundleRelease" }
+    if (releaseRequested) {
+        val required = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        if (required.any { signingProperties.getProperty(it).isNullOrBlank() }) {
+            throw GradleException("Release signing is not configured. Fill android/key.properties using android/key.properties.example.")
+        }
+        val configuredKeystore = rootProject.file(signingProperties.getProperty("storeFile"))
+        if (!configuredKeystore.isFile) {
+            throw GradleException("Release keystore is missing at the path configured in android/key.properties.")
         }
     }
 }

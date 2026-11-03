@@ -182,6 +182,42 @@ String weatherConditionAsset(WeatherCondition condition) => switch (condition) {
   WeatherCondition.unknown => 'assets/images/emojione-v1_cloud.png',
 };
 
+/// Asset mapping for the eight supplied home icons. Codes are interpreted by
+/// their source because BMKG codes and Open-Meteo WMO codes are not equivalent.
+/// Unsupported/ambiguous codes use a plain overcast icon rather than implying
+/// rain, sun, or a thunderstorm that the available assets cannot show.
+String weatherForecastAsset(WeatherForecastSlot slot) {
+  final code = slot.weatherCode;
+  if (slot.source == 'Open-Meteo') {
+    return switch (code) {
+      0 => 'assets/weather/cerah.png',
+      1 || 2 => 'assets/weather/berawan.png',
+      3 => 'assets/weather/mendung.png',
+      45 || 48 => 'assets/weather/udara_kabur.png',
+      51 || 53 => 'assets/weather/gerimis.png',
+      55 => 'assets/weather/gerimis_lebat.png',
+      61 || 80 => 'assets/weather/hujan_ringan.png',
+      63 || 81 => 'assets/weather/gerimis_lebat.png',
+      65 || 82 => 'assets/weather/hujan_lebat.png',
+      _ => 'assets/weather/mendung.png',
+    };
+  }
+  if (slot.source != 'BMKG') return 'assets/weather/mendung.png';
+
+  return switch (code) {
+    0 => 'assets/weather/cerah.png',
+    1 => 'assets/weather/cerah.png',
+    2 => 'assets/weather/berawan.png',
+    3 => 'assets/weather/berawan.png',
+    4 => 'assets/weather/mendung.png',
+    5 || 10 || 45 => 'assets/weather/udara_kabur.png',
+    60 || 61 || 80 => 'assets/weather/hujan_ringan.png',
+    62 => 'assets/weather/gerimis_lebat.png',
+    63 || 64 || 65 => 'assets/weather/hujan_lebat.png',
+    _ => 'assets/weather/mendung.png',
+  };
+}
+
 String weatherConditionIconLabel(WeatherCondition condition) =>
     switch (condition) {
       WeatherCondition.thunderstorm => 'Awan dengan petir dan hujan',
