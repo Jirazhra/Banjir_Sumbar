@@ -164,10 +164,8 @@ void main() {
       await _pumpScreen(tester, SitabaStationApiClient(client: mock));
 
       expect(find.text('Status Siaga'), findsOneWidget);
-      expect(
-        find.textContaining('Sumber: SITABA · BWS SUMATERA V'),
-        findsOneWidget,
-      );
+      expect(find.text('Sumber pos: SITABA'), findsOneWidget);
+      expect(find.text('BWS SUMATERA V'), findsWidgets);
       expect(find.byKey(const Key('warning-navigation')), findsOneWidget);
       expect(find.byKey(const Key('warning-open-alerts')), findsNothing);
       expect(
@@ -200,6 +198,8 @@ void main() {
             .data,
         '1.14',
       );
+      expect(find.byKey(const Key('status-demo-kuranji')), findsOneWidget);
+      expect(find.byKey(const Key('status-trend-kuranji')), findsOneWidget);
       expect(find.textContaining('1.14 m'), findsNothing);
       expect(find.textContaining('1.14 cm'), findsNothing);
       expect(
@@ -207,11 +207,13 @@ void main() {
             .widget<Container>(find.byKey(const Key('status-label-kuranji')))
             .decoration,
         isA<BoxDecoration>().having(
-          (decoration) => decoration.color,
-          'color',
+          (decoration) => (decoration.gradient! as LinearGradient).colors.first,
+          'Siaga 4 gradient base color',
           const Color(0xFFEB5757),
         ),
       );
+      expect(find.text('Siaga 4'), findsOneWidget);
+      expect(find.byKey(const Key('warning-refresh')), findsOneWidget);
       expect(find.byKey(const Key('status-stale-kuranji')), findsOneWidget);
 
       await tester.ensureVisible(
@@ -225,31 +227,38 @@ void main() {
         tester.widget<Text>(find.byKey(const Key('sitaba-detail-level'))).data,
         '1.14',
       );
+      expect(find.textContaining('1.14 cm'), findsNothing);
+      expect(find.byKey(const Key('sitaba-detail-unit-note')), findsOneWidget);
+      expect(find.byKey(const Key('sitaba-detail-demo-note')), findsOneWidget);
       expect(find.textContaining('SITABA · BWS SUMATERA V'), findsOneWidget);
       expect(
         find.text('Data lama — angka ini bukan kondisi terkini.'),
         findsOneWidget,
       );
-      expect(find.text('11 Jun 2025 05:22 WIB'), findsOneWidget);
-      expect(find.text('01 Nov 2026 13:16 WIB'), findsOneWidget);
+      expect(find.text('11 Juni 2025 05:22 WIB'), findsOneWidget);
+      expect(find.text('01 November 2026 13:16 WIB'), findsOneWidget);
       expect(find.byKey(const Key('sitaba-detail-tabs')), findsOneWidget);
       expect(
         find.byKey(const Key('sitaba-detail-graph-heading')),
         findsOneWidget,
       );
       await tester.scrollUntilVisible(
-        find.text('Grafik 24 jam belum tersedia'),
+        find.byKey(const Key('sitaba-detail-chart-demo')),
         260,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(find.text('Grafik 24 jam belum tersedia'), findsOneWidget);
+      expect(find.byKey(const Key('sitaba-detail-chart')), findsOneWidget);
+      expect(
+        find.text('Visualisasi akademik · bukan riwayat pengukuran aktual'),
+        findsOneWidget,
+      );
       await tester.scrollUntilVisible(
-        find.textContaining('Ambang pos belum tersedia dari SITABA'),
+        find.byKey(const Key('sitaba-detail-threshold-demo')),
         240,
         scrollable: find.byType(Scrollable).last,
       );
       expect(
-        find.byKey(const Key('sitaba-detail-threshold-empty')),
+        find.text('Ambang contoh akademik · bukan ambang resmi SITABA'),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const Key('sitaba-detail-tab-1')));
@@ -257,10 +266,13 @@ void main() {
       expect(find.byKey(const Key('sitaba-detail-map')), findsOneWidget);
       await tester.tap(find.byKey(const Key('sitaba-detail-tab-2')));
       await tester.pumpAndSettle();
-      expect(find.text('CCTV belum tersedia'), findsOneWidget);
+      expect(find.text('CCTV belum terhubung'), findsOneWidget);
       await tester.tap(find.byKey(const Key('sitaba-detail-tab-3')));
       await tester.pumpAndSettle();
-      expect(find.text('Data daerah terdampak belum tersedia'), findsOneWidget);
+      expect(
+        find.textContaining('Belum ada data kejadian atau kelurahan terdampak'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const Key('sitaba-detail-back')));
       await tester.pumpAndSettle();
@@ -278,7 +290,12 @@ void main() {
       await tester.enterText(find.byKey(const Key('warning-search')), '');
       await tester.pumpAndSettle();
       expect(find.text('Wilayah belum terverifikasi'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('warning-area-__unverified__')));
+      final unverifiedFilter = find.byKey(
+        const Key('warning-area-__unverified__'),
+      );
+      await tester.ensureVisible(unverifiedFilter);
+      await tester.pumpAndSettle();
+      await tester.tap(unverifiedFilter);
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byKey(const Key('warning-count')),
@@ -294,6 +311,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Urutan: nama pos Z–A').last);
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('status-name-kuranji')),
+        220,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.byKey(const Key('status-name-kuranji')), findsOneWidget);
       await tester.tap(find.byKey(const Key('warning-sort')));
       await tester.pumpAndSettle();
@@ -338,14 +360,24 @@ void main() {
   testWidgets(
     'detail tabs, map, and bottom navigation fit mobile and desktop',
     (tester) async {
-      for (final size in [const Size(390, 844), const Size(1366, 768)]) {
+      for (final size in [
+        const Size(320, 800),
+        const Size(360, 800),
+        const Size(390, 844),
+        const Size(1366, 768),
+      ]) {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
         await tester.pumpWidget(
           MaterialApp(
-            home: SitabaDetailPosScreen(
-              station: SitabaStation.fromJson(_station(_posts.first)),
-              cacheStale: false,
+            home: MediaQuery(
+              data: MediaQueryData(
+                textScaler: TextScaler.linear(size.width <= 360 ? 1.35 : 1),
+              ),
+              child: SitabaDetailPosScreen(
+                station: SitabaStation.fromJson(_station(_posts.first)),
+                cacheStale: false,
+              ),
             ),
           ),
         );
@@ -357,6 +389,10 @@ void main() {
           findsOneWidget,
         );
         for (var index = 0; index < 4; index++) {
+          await tester.ensureVisible(
+            find.byKey(Key('sitaba-detail-tab-$index')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(Key('sitaba-detail-tab-$index')));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
@@ -374,6 +410,8 @@ void main() {
     );
     addTearDown(mock.close);
     for (final size in [
+      const Size(320, 800),
+      const Size(360, 800),
       const Size(390, 844),
       const Size(768, 1024),
       const Size(1366, 768),
@@ -382,8 +420,11 @@ void main() {
       tester.view.devicePixelRatio = 1;
       await tester.pumpWidget(
         MaterialApp(
-          home: StatusSiagaScreen(
-            sitabaClient: SitabaStationApiClient(client: mock),
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.35)),
+            child: StatusSiagaScreen(
+              sitabaClient: SitabaStationApiClient(client: mock),
+            ),
           ),
         ),
       );
@@ -396,6 +437,115 @@ void main() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
+  testWidgets(
+    'mobile search, verified-area filter and sorting work at large text',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final mock = MockClient(
+        (_) async => http.Response(jsonEncode(_response()), 200),
+      );
+      addTearDown(mock.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.35)),
+            child: StatusSiagaScreen(
+              sitabaClient: SitabaStationApiClient(client: mock),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('warning-search')),
+        'POS DUGA AIR BATANG KURANJI',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const Key('warning-count'))).data,
+        'Jumlah pos: 1',
+      );
+      await tester.enterText(find.byKey(const Key('warning-search')), '');
+      await tester.pumpAndSettle();
+      await tester.drag(
+        find.byKey(const Key('warning-area-filters')),
+        const Offset(-180, 0),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('warning-area-__unverified__')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const Key('warning-count'))).data,
+        'Jumlah pos: 6',
+      );
+      expect(find.byKey(const Key('status-name-anai')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('warning-sort')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Urutan: nama pos Z–A').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('status-name-mangor')), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(
+              find.byKey(const Key('warning-area-__unverified__')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'filtered station opens its detail and returns to the same list',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final mock = MockClient(
+        (_) async => http.Response(jsonEncode(_response()), 200),
+      );
+      addTearDown(mock.close);
+      await _pumpScreen(tester, SitabaStationApiClient(client: mock));
+
+      await tester.tap(find.byKey(const Key('warning-area-__unverified__')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('warning-search')),
+        'BATANG KURANJI',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const Key('warning-count'))).data,
+        'Jumlah pos: 1',
+      );
+      await tester.tap(find.byKey(const Key('status-open-detail-kuranji')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sitaba-detail-kuranji')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sitaba-detail-back')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('warning-search')))
+            .controller!
+            .text,
+        'BATANG KURANJI',
+      );
+      expect(
+        tester
+            .widget<ChoiceChip>(
+              find.byKey(const Key('warning-area-__unverified__')),
+            )
+            .selected,
+        isTrue,
+      );
+    },
+  );
   testWidgets('does not invent missing readings and shows cache staleness', (
     tester,
   ) async {
@@ -438,6 +588,20 @@ void main() {
     await _pumpScreen(tester, SitabaStationApiClient(client: mock));
     expect(find.byKey(const Key('warning-error')), findsOneWidget);
     await tester.tap(find.byKey(const Key('warning-retry')));
+    await tester.pumpAndSettle();
+    expect(calls, 2);
+  });
+
+  testWidgets('source banner refresh reloads SITABA data', (tester) async {
+    var calls = 0;
+    final mock = MockClient((_) async {
+      calls++;
+      return http.Response(jsonEncode(_response()), 200);
+    });
+    addTearDown(mock.close);
+    await _pumpScreen(tester, SitabaStationApiClient(client: mock));
+    expect(calls, 1);
+    await tester.tap(find.byKey(const Key('warning-refresh')));
     await tester.pumpAndSettle();
     expect(calls, 2);
   });

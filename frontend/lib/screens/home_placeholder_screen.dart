@@ -2,9 +2,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'dart:ui' as ui;
+import 'dart:async';
 
 import 'package:latlong2/latlong.dart';
 
+import '../models/ai_river_watch_reading.dart';
 import '../models/important_contact.dart';
 import '../models/weather_forecast.dart';
 import '../models/news_article.dart';
@@ -32,6 +34,8 @@ import '../utils/sitaba_demo_data.dart';
 import '../utils/sitaba_station_presentation.dart';
 import 'sitaba_detail_pos_screen.dart';
 import 'news_list_screen.dart';
+import '../services/ai_river_watch_api_client.dart';
+import 'ai_river_watch_screen.dart';
 
 class HomePlaceholderScreen extends StatelessWidget {
   const HomePlaceholderScreen({
@@ -129,6 +133,8 @@ class HomePlaceholderScreen extends StatelessWidget {
                   onCctv: () => _openStationMap(context, openCctv: true),
                   onEmergency: () => _showEmergencyContacts(context),
                 ),
+                const SizedBox(height: 16),
+                const _AiRiverWatchHomeCard(),
                 const SizedBox(height: 16),
                 const _StatusCard(),
                 const SizedBox(height: 14),
@@ -563,6 +569,160 @@ class _WeatherAction extends StatelessWidget {
     icon: Icon(icon, size: 18),
     label: Text(label, overflow: TextOverflow.ellipsis),
   );
+}
+
+
+
+class _AiRiverWatchHomeCard extends StatefulWidget {
+  const _AiRiverWatchHomeCard();
+
+  @override
+  State<_AiRiverWatchHomeCard> createState() => _AiRiverWatchHomeCardState();
+}
+
+class _AiRiverWatchHomeCardState extends State<_AiRiverWatchHomeCard> {
+  final AiRiverWatchApiClient _api = AiRiverWatchApiClient();
+  AiRiverWatchSnapshot? _snapshot;
+  bool _loading = true;
+  bool _requesting = false;
+  Timer? _timer;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (_requesting) return;
+    _requesting = true;
+    try {
+      final result = await _api.fetchSnapshot(limit: 5);
+      if (!mounted) return;
+      setState(() {
+        _snapshot = result;
+        _error = null;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        _loading = false;
+      });
+    } finally {
+      _requesting = false;
+    }
+  }
+
+  void _open() => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const AiRiverWatchScreen()),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final latest = _snapshot?.latest;
+    final fresh = _snapshot?.fresh == true;
+
+    final statusLabel = _error != null
+        ? 'Koneksi terputus'
+        : latest == null
+            ? 'Menunggu data'
+            : fresh
+                ? 'Data terbaru'
+                : 'Data tidak diperbarui';
+
+    final statusColor = _error != null
+        ? const Color(0xFFFDE2E0)
+        : fresh
+            ? const Color(0xFFDDF5E7)
+            : const Color(0xFFFFEED8);
+
+    final statusTextColor = _error != null
+        ? const Color(0xFFB42318)
+        : fresh
+            ? const Color(0xFF187342)
+            : const Color(0xFF8A5A12);
+
+    return Card(
+      elevation: 2,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      child: InkWell(
+        key: const Key('open-ai-river-watch'),
+        onTap: _open,
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFFE9F7FF), Color(0xFFF7FBFF)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const CircleAvatar(
+                    backgroundColor: Color(0xFFD5EEFF),
+                    child: Icon(Icons.water_drop, color: Color(0xFF0876C9)),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text('AI River Watch', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF164B75))),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      statusLabel,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: statusTextColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                latest == null ? (_loading ? 'Memuat pembacaan…' : '-- cm') : '${latest.heightCm.toStringAsFixed(1)} cm',
+                style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w900, color: Color(0xFF0876C9)),
+              ),
+              const SizedBox(height: 2),
+              const Text('Tinggi air terakhir dari webcam', style: TextStyle(fontSize: 12, color: Color(0xFF526B7D))),
+              const SizedBox(height: 12),
+              Row(
+                children: const [
+                  Icon(Icons.show_chart, size: 18, color: Color(0xFF0876C9)),
+                  SizedBox(width: 6),
+                  Expanded(child: Text('Lihat grafik dan riwayat pemantauan', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF164B75)))),
+                  Icon(Icons.chevron_right, color: Color(0xFF0876C9)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _StatusCard extends StatefulWidget {

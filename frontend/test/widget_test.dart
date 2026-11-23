@@ -1726,6 +1726,10 @@ void main() {
   testWidgets(
     'prakiraan BMKG menampilkan slot tersedia dan detail jam terpilih',
     (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final now = DateTime.now().toUtc();
       final first = now.add(const Duration(hours: 2));
       final second = now.add(const Duration(hours: 5));
@@ -1845,22 +1849,46 @@ void main() {
       addTearDown(mock.close);
       await tester.pumpWidget(
         MaterialApp(
-          home: PrakiraanCuacaScreen(
-            apiClient: WeatherApiClient(
-              client: mock,
-              baseUrl: 'http://127.0.0.1:8000',
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.35)),
+            child: PrakiraanCuacaScreen(
+              apiClient: WeatherApiClient(
+                client: mock,
+                baseUrl: 'http://127.0.0.1:8000',
+              ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('forecast-refresh')), findsNothing);
+      expect(find.byKey(const Key('weather-location-panel')), findsOneWidget);
+      expect(find.byKey(const Key('weather-village')), findsOneWidget);
+      expect(find.byKey(const Key('forecast-week-list')), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('main-forecast-card')),
+        220,
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      );
       expect(
         find.textContaining('Belakang Pondok, Padang Selatan, Kota Padang'),
         findsOneWidget,
       );
-      expect(find.text('Hujan Ringan'), findsOneWidget);
-      expect(find.byKey(const Key('weather-village')), findsOneWidget);
+      expect(find.byKey(const Key('forecast-condition')), findsOneWidget);
       expect(find.text('Belum tersedia'), findsWidgets);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('forecast-temperature'))).data,
+        '0\u00B0 C',
+      );
+      await tester.drag(
+        find.byKey(const Key('forecast-page-scroll')),
+        const Offset(0, 2000),
+      );
+      await tester.pumpAndSettle();
       final weekScroll = find.descendant(
         of: find.byKey(const Key('forecast-week-list')),
         matching: find.byWidgetPredicate(
@@ -1876,9 +1904,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(weekPosition.pixels, greaterThan(0));
-      expect(
-        tester.widget<Text>(find.byKey(const Key('forecast-temperature'))).data,
-        '0\u00B0 C',
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('forecast-hour-list')),
+        220,
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
       );
       final slotButtons = find.byWidgetPredicate(
         (widget) =>
@@ -1887,12 +1920,23 @@ void main() {
       );
       await tester.tap(slotButtons.last);
       await tester.pumpAndSettle();
-      expect(find.text('Berawan'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('main-forecast-card')),
+        220,
+        scrollable: find.byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        ),
+      );
+      expect(find.byKey(const Key('forecast-condition')), findsOneWidget);
+      expect(find.byKey(const Key('forecast-condition-icon')), findsOneWidget);
       expect(
         tester.widget<Text>(find.byKey(const Key('forecast-temperature'))).data,
         '25\u00B0 C',
       );
-      expect(find.text('Kelembapan: 0%'), findsOneWidget);
+      expect(find.text('0%'), findsWidgets);
+      expect(tester.takeException(), isNull);
     },
   );
 }

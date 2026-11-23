@@ -70,6 +70,9 @@ class _BanjirSumbarAppState extends State<BanjirSumbarApp> {
         darkTheme: AppTheme.dark,
         themeMode: _settings.value.theme.themeMode,
         home: OnboardingScreen(
+          isWeb: const bool.fromEnvironment('SHOW_MOBILE', defaultValue: false)
+              ? false
+              : null,
           newsApiClient: widget.newsApiClient,
           alertApiClient: widget.alertApiClient,
           weatherApiClient: widget.weatherApiClient,

@@ -7,6 +7,48 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test('ikon Beranda memakai kode sesuai sumber dan fallback yang netral', () {
+    WeatherForecastSlot slot(String source, int? code) => WeatherForecastSlot(
+      localDateTime: DateTime.utc(2026, 11, 3, 12),
+      weatherCode: code,
+      description: 'Kondisi uji',
+      source: source,
+    );
+
+    expect(
+      weatherForecastAsset(slot('BMKG', 61)),
+      'assets/weather/hujan_ringan.png',
+    );
+    expect(
+      weatherForecastAsset(slot('Open-Meteo', 51)),
+      'assets/weather/gerimis.png',
+    );
+    expect(
+      weatherForecastAsset(slot('Open-Meteo', 55)),
+      'assets/weather/gerimis_lebat.png',
+    );
+    expect(
+      weatherForecastAsset(slot('Open-Meteo', 65)),
+      'assets/weather/hujan_lebat.png',
+    );
+    expect(weatherForecastAsset(slot('BMKG', 4)), 'assets/weather/mendung.png');
+    expect(
+      weatherForecastAsset(slot('BMKG', 5)),
+      'assets/weather/udara_kabur.png',
+    );
+    expect(weatherForecastAsset(slot('BMKG', 0)), 'assets/weather/cerah.png');
+    expect(weatherForecastAsset(slot('BMKG', 1)), 'assets/weather/cerah.png');
+    expect(weatherForecastAsset(slot('BMKG', 2)), 'assets/weather/berawan.png');
+    expect(
+      weatherForecastAsset(slot('Open-Meteo', 95)),
+      'assets/weather/mendung.png',
+    );
+    expect(
+      weatherForecastAsset(slot('Unknown source', 987)),
+      'assets/weather/mendung.png',
+    );
+  });
+
   test(
     'model mempertahankan nilai nol dan kode tidak dikenal tetap netral',
     () {

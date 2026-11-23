@@ -4,6 +4,7 @@ import 'package:banjir_sumbar/screens/news_list_screen.dart';
 import 'package:banjir_sumbar/screens/home_placeholder_screen.dart';
 import 'package:banjir_sumbar/services/news_api_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -16,7 +17,7 @@ Map<String, Object?> _item(String id) => {
   'source_name': 'Sumber DATA UJI',
   'article_url': 'https://source.example.test/article',
   'status': 'published',
-  'published_at': null,
+  'published_at': '2026-11-03T11:24:00+07:00',
 };
 
 void main() {
@@ -68,6 +69,22 @@ void main() {
   });
 
   testWidgets('lists server pages and loads the next page', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    String? launchedUrl;
+    const launcherChannel = MethodChannel('plugins.flutter.io/url_launcher');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(launcherChannel, (call) async {
+          launchedUrl =
+              (call.arguments as Map<Object?, Object?>)['url'] as String?;
+          return true;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(launcherChannel, null),
+    );
     final mock = MockClient((request) async {
       final page = request.url.queryParameters['page'];
       return http.Response(
@@ -88,11 +105,32 @@ void main() {
     addTearDown(mock.close);
     await tester.pumpWidget(
       MaterialApp(
-        home: NewsListScreen(apiClient: NewsApiClient(client: mock)),
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.35)),
+          child: NewsListScreen(apiClient: NewsApiClient(client: mock)),
+        ),
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('news-list-refresh')), findsNothing);
+    expect(
+      find.text('Berita Terkini Bencana Banjir Sumatera Barat'),
+      findsOneWidget,
+    );
     expect(find.text('DATA UJI news-aaaaaaaaaaaaaaaaaaaaaaaa'), findsOneWidget);
+    expect(find.text('Ringkasan DATA UJI'), findsOneWidget);
+    expect(find.text('Sumber DATA UJI'), findsOneWidget);
+    expect(find.text('3 November 2026 · 11.24 WIB'), findsOneWidget);
+    expect(
+      find.byKey(const Key('news-list-image-news-aaaaaaaaaaaaaaaaaaaaaaaa')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('news-list-card-0')));
+    await tester.pumpAndSettle();
+    expect(launchedUrl, 'https://source.example.test/article');
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.byKey(const Key('news-list-load-more')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('news-list-load-more')));
     await tester.pumpAndSettle();
     expect(find.text('DATA UJI news-bbbbbbbbbbbbbbbbbbbbbbbb'), findsOneWidget);
